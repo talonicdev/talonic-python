@@ -22,7 +22,9 @@ from talonic.resources.documents import AsyncDocuments, Documents
 from talonic.resources.extractions import AsyncExtractions, Extractions
 from talonic.resources.fields import AsyncFields, Fields
 from talonic.resources.jobs import AsyncJobs, Jobs
+from talonic.resources.pricing import AsyncPricing, Pricing
 from talonic.resources.schemas import AsyncSchemas, Schemas
+from talonic.resources.usage import AsyncUsage, Usage
 
 
 def _normalize_schema(schema: dict[str, Any]) -> dict[str, Any]:
@@ -35,22 +37,35 @@ def _normalize_schema(schema: dict[str, Any]) -> dict[str, Any]:
     return schema
 
 
-def _build_extract_body_or_multipart(
+# One multipart part: (field name, (filename | None, content, content type | None)).
+_Part = tuple[str, tuple[str | None, bytes | str, str | None]]
+
+
+def _field(name: str, value: str) -> _Part:
+    """A plain (non-file) multipart form field."""
+    return (name, (None, value, None))
+
+
+def _build_extract_multipart(
     *,
     file_path: str | None,
     file_url: str | None,
     file_data: bytes | None,
     filename: str | None,
+    content_type: str | None,
     document_id: str | None,
-    schema: dict[str, Any] | None,
+    schema: dict[str, Any] | str | None,
     schema_id: str | None,
+    instructions: str | None,
+    options: dict[str, Any] | None,
     include_markdown: bool,
     include_provenance: bool,
-) -> tuple[dict[str, Any], dict[str, tuple[str, bytes, str]] | None, dict[str, Any] | None]:
-    """Returns (json_body, files, form_data) appropriate for the chosen file source.
+) -> list[_Part]:
+    """Build the multipart form for POST /v1/extract.
 
-    For file_path / file_data → multipart (files + form_data).
-    For file_url / document_id → JSON body only.
+    The endpoint is multipart-only: every field is a string (`schema` and
+    `options` are JSON strings, booleans are the literals "true"/"false"),
+    exactly as @talonic/node sends them.
     """
     source = normalize_extract_input(
         file_data=file_data,
@@ -61,54 +76,84 @@ def _build_extract_body_or_multipart(
     )
     if schema is None and schema_id is None:
         raise ExtractInputError("extract() requires either a `schema` or `schema_id`.")
+    if schema is not None and schema_id is not None:
+        raise ExtractInputError("extract() accepts `schema` or `schema_id`, not both.")
 
-    base: dict[str, Any] = {}
-    if schema is not None:
-        base["schema"] = _normalize_schema(schema)
-    if schema_id is not None:
-        base["schema_id"] = schema_id
-    if include_markdown:
-        base["include_markdown"] = True
-    if include_provenance:
-        base["include_provenance"] = True
-
+    parts: list[_Part] = []
     if "file_path" in source:
         path = Path(source["file_path"])
-        files = {"file": (path.name, path.read_bytes(), _guess_content_type(path.name))}
-        return ({}, files, _serialize_form(base))
-    if "file_data" in source:
-        files = {
-            "file": (
-                source["filename"],
-                source["file_data"],
-                _guess_content_type(source["filename"]),
+        parts.append(
+            ("file", (path.name, path.read_bytes(), content_type or _guess_content_type(path.name)))
+        )
+    elif "file_data" in source:
+        name = source["filename"]
+        parts.append(
+            ("file", (name, source["file_data"], content_type or _guess_content_type(name)))
+        )
+    elif "file_url" in source:
+        parts.append(_field("file_url", source["file_url"]))
+    else:
+        parts.append(_field("document_id", source["document_id"]))
+
+    if schema is not None:
+        parts.append(
+            _field(
+                "schema",
+                schema if isinstance(schema, str) else _json.dumps(_normalize_schema(schema)),
             )
-        }
-        return ({}, files, _serialize_form(base))
-    # URL / document_id → JSON body only.
-    base.update(source)
-    return (base, None, None)
+        )
+    if schema_id is not None:
+        parts.append(_field("schema_id", schema_id))
+    if instructions is not None:
+        parts.append(_field("instructions", instructions))
+    if include_markdown:
+        parts.append(_field("include_markdown", "true"))
+    if include_provenance:
+        parts.append(_field("include_provenance", "true"))
+    if options is not None:
+        parts.append(_field("options", _json.dumps(options)))
+    return parts
 
 
-def _serialize_form(data: dict[str, Any]) -> dict[str, str]:
-    """Convert form-data dict values to strings for httpx multipart.
-
-    httpx requires all data field values to be primitive types (str/bytes/int/float).
-    Dicts and lists must be JSON-serialized to strings before passing as `data=`.
-    """
-    result: dict[str, str] = {}
-    for key, value in data.items():
-        if isinstance(value, (dict, list)):
-            result[key] = _json.dumps(value)
-        else:
-            result[key] = str(value)
-    return result
+# Extension → MIME type. The API rejects uploads whose part content type is not on its
+# allow-list, so this must not depend on the host's mimetypes database (same table as
+# @talonic/node).
+_MIME_TYPES: dict[str, str] = {
+    "pdf": "application/pdf",
+    "png": "image/png",
+    "jpg": "image/jpeg",
+    "jpeg": "image/jpeg",
+    "tif": "image/tiff",
+    "tiff": "image/tiff",
+    "webp": "image/webp",
+    "bmp": "image/bmp",
+    "gif": "image/gif",
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "doc": "application/msword",
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "xls": "application/vnd.ms-excel",
+    "xlsm": "application/vnd.ms-excel.sheet.macroEnabled.12",
+    "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "ppt": "application/vnd.ms-powerpoint",
+    "txt": "text/plain",
+    "md": "text/markdown",
+    "csv": "text/csv",
+    "tsv": "text/tab-separated-values",
+    "json": "application/json",
+    "xml": "application/xml",
+    "html": "text/html",
+    "htm": "text/html",
+    "eml": "message/rfc822",
+    "msg": "application/vnd.ms-outlook",
+    "zip": "application/zip",
+}
 
 
 def _guess_content_type(filename: str) -> str:
-    import mimetypes
-
-    return mimetypes.guess_type(filename)[0] or "application/octet-stream"
+    _, dot, ext = filename.rpartition(".")
+    if not dot or not ext:
+        return "application/octet-stream"
+    return _MIME_TYPES.get(ext.lower(), "application/octet-stream")
 
 
 class Talonic:
@@ -137,6 +182,8 @@ class Talonic:
         self.jobs = Jobs(self._transport)
         self.schemas = Schemas(self._transport)
         self.credits = Credits(self._transport)
+        self.pricing = Pricing(self._transport)
+        self.usage = Usage(self._transport)
 
     def __enter__(self) -> Talonic:
         return self
@@ -154,29 +201,41 @@ class Talonic:
         file_url: str | None = None,
         file_data: bytes | None = None,
         filename: str | None = None,
+        content_type: str | None = None,
         document_id: str | None = None,
-        schema: dict[str, Any] | None = None,
+        schema: dict[str, Any] | str | None = None,
         schema_id: str | None = None,
+        instructions: str | None = None,
+        options: dict[str, Any] | None = None,
         include_markdown: bool = False,
         include_provenance: bool = False,
     ) -> WithRateLimit[Any]:
-        body, files, form = _build_extract_body_or_multipart(
-            file_path=str(file_path) if file_path is not None else None,
+        """Extract structured data from one document.
+
+        Provide exactly one source (`file_path`, `file_data` + `filename`,
+        `file_url` or `document_id`) and either an inline JSON `schema` or a
+        saved `schema_id`. The payload is in `.data` (`.data["data"]` holds the
+        extracted values, `.data["confidence"]` the per-field confidence).
+        """
+        parts = _build_extract_multipart(
+            file_path=os.fspath(file_path) if file_path is not None else None,
             file_url=file_url,
             file_data=file_data,
             filename=filename,
+            content_type=content_type,
             document_id=document_id,
             schema=schema,
             schema_id=schema_id,
+            instructions=instructions,
+            options=options,
             include_markdown=include_markdown,
             include_provenance=include_provenance,
         )
-        if files is not None:
-            return self._transport.request("POST", "/v1/extract", files=files, data=form)
-        return self._transport.request("POST", "/v1/extract", json=body)
+        return self._transport.request("POST", "/v1/extract", files=parts)
 
     def search(self, query: str, *, limit: int | None = None) -> WithRateLimit[Any]:
-        params: dict[str, Any] = {"query": query}
+        """Omnisearch across documents, field values, sources, schemas and fields."""
+        params: dict[str, Any] = {"q": query}
         if limit is not None:
             params["limit"] = limit
         return self._transport.request("GET", "/v1/search", params=params)
@@ -208,6 +267,8 @@ class AsyncTalonic:
         self.jobs = AsyncJobs(self._transport)
         self.schemas = AsyncSchemas(self._transport)
         self.credits = AsyncCredits(self._transport)
+        self.pricing = AsyncPricing(self._transport)
+        self.usage = AsyncUsage(self._transport)
 
     async def __aenter__(self) -> AsyncTalonic:
         return self
@@ -225,29 +286,40 @@ class AsyncTalonic:
         file_url: str | None = None,
         file_data: bytes | None = None,
         filename: str | None = None,
+        content_type: str | None = None,
         document_id: str | None = None,
-        schema: dict[str, Any] | None = None,
+        schema: dict[str, Any] | str | None = None,
         schema_id: str | None = None,
+        instructions: str | None = None,
+        options: dict[str, Any] | None = None,
         include_markdown: bool = False,
         include_provenance: bool = False,
     ) -> WithRateLimit[Any]:
-        body, files, form = _build_extract_body_or_multipart(
-            file_path=str(file_path) if file_path is not None else None,
+        """Extract structured data from one document.
+
+        Provide exactly one source (`file_path`, `file_data` + `filename`,
+        `file_url` or `document_id`) and either an inline JSON `schema` or a
+        saved `schema_id`. The payload is in `.data` (`.data["data"]` holds the
+        extracted values, `.data["confidence"]` the per-field confidence).
+        """
+        parts = _build_extract_multipart(
+            file_path=os.fspath(file_path) if file_path is not None else None,
             file_url=file_url,
             file_data=file_data,
             filename=filename,
+            content_type=content_type,
             document_id=document_id,
             schema=schema,
             schema_id=schema_id,
+            instructions=instructions,
+            options=options,
             include_markdown=include_markdown,
             include_provenance=include_provenance,
         )
-        if files is not None:
-            return await self._transport.request("POST", "/v1/extract", files=files, data=form)
-        return await self._transport.request("POST", "/v1/extract", json=body)
+        return await self._transport.request("POST", "/v1/extract", files=parts)
 
     async def search(self, query: str, *, limit: int | None = None) -> WithRateLimit[Any]:
-        params: dict[str, Any] = {"query": query}
+        params: dict[str, Any] = {"q": query}
         if limit is not None:
             params["limit"] = limit
         return await self._transport.request("GET", "/v1/search", params=params)

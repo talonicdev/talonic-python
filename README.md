@@ -37,11 +37,15 @@ result = client.extract(
     },
 )
 
-print(result.data)  # {'vendor_name': 'Acme Corp', 'total_amount': 14250, 'due_date': '2026-03-15'}
-print(result.confidence.overall)  # 0.97
-print(result.cost)  # CostInfo(cost_credits=12, cost_eur=0.024, ...)
+print(result.data["data"])  # {'vendor_name': 'Acme Corp', 'total_amount': 14250, ...}
+print(result.data["confidence"]["overall"])  # 0.97
+print(result.cost)  # CostInfo(cost_credits=12, cost_eur=0.024, ...) | None
 print(result.rate_limit)  # RateLimitInfo(limit=100, remaining=99, reset_at=…) | None
 ```
+
+Every call returns a `WithRateLimit` wrapper: `.data` is the API's JSON response as a plain dict, `.rate_limit` and `.cost` are parsed from the response headers.
+
+`extract()` takes exactly one source (`file_path`, `file_data` + `filename`, `file_url` or `document_id`) and either an inline `schema` or a saved `schema_id`. Optional: `instructions`, `options`, `include_markdown`, `include_provenance`.
 
 ## Async
 
@@ -53,7 +57,7 @@ from talonic import AsyncTalonic
 async def main():
     async with AsyncTalonic(api_key="tlnc_...") as client:
         result = await client.extract(file_path="./invoice.pdf", schema={...})
-        print(result.data)
+        print(result.data["data"])
 
 
 asyncio.run(main())
@@ -61,7 +65,7 @@ asyncio.run(main())
 
 ## API surface
 
-26 operations across 8 categories. Direct sibling of `@talonic/node@0.1.x`:
+28 operations. Direct sibling of `@talonic/node@0.1.x`:
 
 | Category | Methods |
 | --- | --- |
@@ -72,8 +76,39 @@ asyncio.run(main())
 | `jobs` | `create`, `list`, `get`, `get_results`, `cancel` |
 | `schemas` | `list`, `get`, `create`, `update`, `delete` |
 | `credits` | `get_balance` |
+| `pricing` | `get` |
+| `usage` | `get_by_function` |
 
-See [docs](https://github.com/talonicdev/talonic-python#api-surface) for full signatures.
+```python
+# Search and list (cursor paging)
+hits = client.search("indemnification", limit=5).data["documents"]
+page = client.documents.list(limit=20, status="completed")
+next_page = client.documents.list(limit=20, cursor=page.data["pagination"]["next_cursor"])
+
+# Filter by extracted values (page-based paging)
+matches = client.documents.filter(
+    conditions=[{"field": "total_amount", "operator": "gt", "value": 1000}],
+    sort={"field": "total_amount", "direction": "desc"},
+    page=1,
+    limit=50,
+)
+print(matches.data["total"], matches.data["data"])
+
+# Correct extracted values (locked at confidence 1.0)
+client.extractions.patch(extraction_id, corrections={"vendor_name": "Acme Corporation Ltd."})
+
+# Export as CSV
+csv_text = client.extractions.get_data(extraction_id, format="csv")
+
+# Batch job over saved documents
+job = client.jobs.create(schema_id=schema_id, document_ids=[doc_a, doc_b], name="March batch")
+results = client.jobs.get_results(job.data["id"])
+
+# Credits: balance, where they went, and what things cost
+client.credits.get_balance().data["balance_credits"]
+client.usage.get_by_function(30).data["by_function"]
+client.pricing.get().data["units"]
+```
 
 ## CLI
 
@@ -128,11 +163,12 @@ git clone https://github.com/talonicdev/talonic-python
 cd talonic-python
 make install        # editable install + pre-commit hook
 make test           # unit + CLI + models
+make check          # everything CI runs: lint, typecheck, spec drift, tests, build
 make typecheck      # mypy --strict
 make lint           # ruff
 make models         # regenerate Pydantic models from openapi.json
 make build          # sdist + wheel
-TALONIC_API_KEY=tlnc_... make test-live   # opt-in integration
+TALONIC_API_KEY=tlnc_... make test-live   # opt-in, read-only checks against the live API
 ```
 
 ## License

@@ -1,5 +1,7 @@
 """Jobs resource — create, list, get, get_results, cancel. 5 ops."""
 
+import json
+
 import httpx
 import respx
 
@@ -11,10 +13,21 @@ def test_create(sync_transport):
     route = respx.post("https://api.talonic.com/v1/jobs").mock(
         return_value=httpx.Response(201, json={"id": "j1", "status": "queued"})
     )
-    Jobs(sync_transport).create(schema_id="s1", document_ids=["d1", "d2"])
-    body = route.calls.last.request.read()
-    assert b'"schema_id": "s1"' in body
-    assert b'"document_ids": ["d1", "d2"]' in body
+    Jobs(sync_transport).create(schema_id="s1", document_ids=["d1", "d2"], name="March batch")
+    assert json.loads(route.calls.last.request.read()) == {
+        "schema_id": "s1",
+        "document_ids": ["d1", "d2"],
+        "name": "March batch",
+    }
+
+
+@respx.mock
+def test_create_without_documents_runs_over_everything(sync_transport):
+    route = respx.post("https://api.talonic.com/v1/jobs").mock(
+        return_value=httpx.Response(201, json={"id": "j1", "status": "queued"})
+    )
+    Jobs(sync_transport).create(schema_id="s1")
+    assert json.loads(route.calls.last.request.read()) == {"schema_id": "s1"}
 
 
 @respx.mock

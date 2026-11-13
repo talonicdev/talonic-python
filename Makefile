@@ -1,4 +1,4 @@
-.PHONY: help install fmt lint typecheck test test-live build models check-spec clean
+.PHONY: help install fmt lint typecheck test test-live build models check-spec check clean
 
 help:
 	@echo "make install     - editable install with dev deps"
@@ -9,6 +9,7 @@ help:
 	@echo "make test-live   - pytest tests/live/ --live (needs TALONIC_API_KEY)"
 	@echo "make models      - regenerate src/talonic/_models/ from openapi.json"
 	@echo "make check-spec  - regen + diff (CI drift check)"
+	@echo "make check       - everything CI runs (lint, typecheck, spec drift, tests, build)"
 	@echo "make build       - sdist + wheel into dist/"
 	@echo "make clean       - remove build artefacts"
 
@@ -41,6 +42,8 @@ check-spec:
 
 build:
 	python -m build
+
+check: lint typecheck check-spec test build
 
 clean:
 	rm -rf build dist *.egg-info src/talonic.egg-info .pytest_cache .mypy_cache .ruff_cache htmlcov .coverage

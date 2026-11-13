@@ -3,60 +3,72 @@
 from __future__ import annotations
 
 import builtins
+from collections.abc import Mapping
 from typing import Any
 
 from talonic._http import AsyncTransport, SyncTransport
 from talonic._types.rate_limit import WithRateLimit
+from talonic.errors import TalonicValidationError
+from talonic.resources._base import compact
 
 
-def _list_params(
-    *,
-    limit: int | None,
-    cursor: str | None,
-    status: str | None,
-    source_id: str | None,
-    search: str | None,
-    after: str | None,
-    before: str | None,
-) -> dict[str, Any]:
-    params: dict[str, Any] = {}
-    if limit is not None:
-        params["limit"] = limit
-    if cursor is not None:
-        params["cursor"] = cursor
-    if status is not None:
-        params["status"] = status
-    if source_id is not None:
-        params["source_id"] = source_id
-    if search is not None:
-        params["search"] = search
-    if after is not None:
-        params["after"] = after
-    if before is not None:
-        params["before"] = before
-    return params
+def _field_ref(ref: Mapping[str, Any], context: str) -> str:
+    """Resolve the field a filter condition / sort refers to.
+
+    Accepts `fieldId` (the wire name), `field_id` (Pythonic alias) or `field`
+    (a field name), in that order — the API takes all of them as `fieldId`.
+    """
+    value = ref.get("fieldId") or ref.get("field_id") or ref.get("field")
+    if not value:
+        raise TalonicValidationError(
+            message=f"Each {context} needs either `field` (name) or `fieldId`.",
+            code="MISSING_FIELD_REFERENCE",
+        )
+    return str(value)
+
+
+def _shape_condition(cond: Mapping[str, Any]) -> dict[str, Any]:
+    if "operator" not in cond:
+        raise TalonicValidationError(
+            message="Each filter condition needs an `operator` (e.g. 'eq', 'contains').",
+            code="MISSING_OPERATOR",
+        )
+    shaped: dict[str, Any] = {
+        "fieldId": _field_ref(cond, "filter condition"),
+        "operator": cond["operator"],
+    }
+    if cond.get("value") is not None:
+        shaped["value"] = cond["value"]
+    value_to = cond.get("valueTo", cond.get("value_to"))
+    if value_to is not None:
+        shaped["valueTo"] = value_to
+    return shaped
 
 
 def _filter_body(
     *,
-    conditions: list[dict[str, Any]],
-    sort: dict[str, Any] | None,
+    conditions: builtins.list[Mapping[str, Any]],
+    sort: Mapping[str, Any] | None,
     search: str | None,
+    page: int | None,
     limit: int | None,
-    cursor: str | None,
     source_connection_id: str | None,
 ) -> dict[str, Any]:
-    body: dict[str, Any] = {"conditions": conditions}
-    if sort is not None:
-        body["sort"] = sort
+    body: dict[str, Any] = {"conditions": [_shape_condition(c) for c in conditions]}
     if search is not None:
         body["search"] = search
+    if sort is not None:
+        body["sort"] = {
+            "fieldId": _field_ref(sort, "filter sort"),
+            "direction": sort.get("direction", "asc"),
+        }
+    if page is not None:
+        body["page"] = page
     if limit is not None:
         body["limit"] = limit
-    if cursor is not None:
-        body["cursor"] = cursor
     if source_connection_id is not None:
-        body["source_connection_id"] = source_connection_id
+        # The wire name is `source_id`; the parameter keeps @talonic/node's name.
+        body["source_id"] = source_connection_id
     return body
 
 
@@ -69,18 +81,21 @@ class Documents:
         *,
         limit: int | None = None,
         cursor: str | None = None,
+        order: str | None = None,
         status: str | None = None,
         source_id: str | None = None,
         search: str | None = None,
         after: str | None = None,
         before: str | None = None,
     ) -> WithRateLimit[Any]:
+        """List documents, newest first. Page forward with `pagination.next_cursor`."""
         return self._t.request(
             "GET",
             "/v1/documents",
-            params=_list_params(
+            params=compact(
                 limit=limit,
                 cursor=cursor,
+                order=order,
                 status=status,
                 source_id=source_id,
                 search=search,
@@ -95,19 +110,9 @@ class Documents:
     def get_markdown(self, document_id: str) -> WithRateLimit[Any]:
         return self._t.request("GET", f"/v1/documents/{document_id}/markdown")
 
-    def re_extract(
-        self,
-        document_id: str,
-        *,
-        schema: dict[str, Any] | None = None,
-        schema_id: str | None = None,
-    ) -> WithRateLimit[Any]:
-        body: dict[str, Any] = {}
-        if schema is not None:
-            body["schema"] = schema
-        if schema_id is not None:
-            body["schema_id"] = schema_id
-        return self._t.request("POST", f"/v1/documents/{document_id}/re-extract", json=body)
+    def re_extract(self, document_id: str) -> WithRateLimit[Any]:
+        """Re-run extraction for a document. Returns immediately with status `processing`."""
+        return self._t.request("POST", f"/v1/documents/{document_id}/re-extract")
 
     def delete(self, document_id: str) -> WithRateLimit[Any]:
         return self._t.request("DELETE", f"/v1/documents/{document_id}")
@@ -115,13 +120,19 @@ class Documents:
     def filter(
         self,
         *,
-        conditions: builtins.list[dict[str, Any]],
-        sort: dict[str, Any] | None = None,
+        conditions: builtins.list[Mapping[str, Any]],
+        sort: Mapping[str, Any] | None = None,
         search: str | None = None,
+        page: int | None = None,
         limit: int | None = None,
-        cursor: str | None = None,
         source_connection_id: str | None = None,
     ) -> WithRateLimit[Any]:
+        """Filter documents by extracted field values.
+
+        Each condition is `{"field": <name> | "fieldId": <id>, "operator": ..., "value": ...}`
+        (`valueTo` for `between`). Pagination is page-based: `page` is 1-based,
+        `limit` up to 500. The matches are in `.data["data"]`, the count in `.data["total"]`.
+        """
         return self._t.request(
             "POST",
             "/v1/documents/filter",
@@ -129,8 +140,8 @@ class Documents:
                 conditions=conditions,
                 sort=sort,
                 search=search,
+                page=page,
                 limit=limit,
-                cursor=cursor,
                 source_connection_id=source_connection_id,
             ),
         )
@@ -145,18 +156,21 @@ class AsyncDocuments:
         *,
         limit: int | None = None,
         cursor: str | None = None,
+        order: str | None = None,
         status: str | None = None,
         source_id: str | None = None,
         search: str | None = None,
         after: str | None = None,
         before: str | None = None,
     ) -> WithRateLimit[Any]:
+        """List documents, newest first. Page forward with `pagination.next_cursor`."""
         return await self._t.request(
             "GET",
             "/v1/documents",
-            params=_list_params(
+            params=compact(
                 limit=limit,
                 cursor=cursor,
+                order=order,
                 status=status,
                 source_id=source_id,
                 search=search,
@@ -171,19 +185,9 @@ class AsyncDocuments:
     async def get_markdown(self, document_id: str) -> WithRateLimit[Any]:
         return await self._t.request("GET", f"/v1/documents/{document_id}/markdown")
 
-    async def re_extract(
-        self,
-        document_id: str,
-        *,
-        schema: dict[str, Any] | None = None,
-        schema_id: str | None = None,
-    ) -> WithRateLimit[Any]:
-        body: dict[str, Any] = {}
-        if schema is not None:
-            body["schema"] = schema
-        if schema_id is not None:
-            body["schema_id"] = schema_id
-        return await self._t.request("POST", f"/v1/documents/{document_id}/re-extract", json=body)
+    async def re_extract(self, document_id: str) -> WithRateLimit[Any]:
+        """Re-run extraction for a document. Returns immediately with status `processing`."""
+        return await self._t.request("POST", f"/v1/documents/{document_id}/re-extract")
 
     async def delete(self, document_id: str) -> WithRateLimit[Any]:
         return await self._t.request("DELETE", f"/v1/documents/{document_id}")
@@ -191,13 +195,14 @@ class AsyncDocuments:
     async def filter(
         self,
         *,
-        conditions: builtins.list[dict[str, Any]],
-        sort: dict[str, Any] | None = None,
+        conditions: builtins.list[Mapping[str, Any]],
+        sort: Mapping[str, Any] | None = None,
         search: str | None = None,
+        page: int | None = None,
         limit: int | None = None,
-        cursor: str | None = None,
         source_connection_id: str | None = None,
     ) -> WithRateLimit[Any]:
+        """Filter documents by extracted field values. See `Documents.filter`."""
         return await self._t.request(
             "POST",
             "/v1/documents/filter",
@@ -205,8 +210,8 @@ class AsyncDocuments:
                 conditions=conditions,
                 sort=sort,
                 search=search,
+                page=page,
                 limit=limit,
-                cursor=cursor,
                 source_connection_id=source_connection_id,
             ),
         )

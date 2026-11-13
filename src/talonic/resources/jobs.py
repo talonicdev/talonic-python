@@ -7,29 +7,7 @@ from typing import Any
 
 from talonic._http import AsyncTransport, SyncTransport
 from talonic._types.rate_limit import WithRateLimit
-
-
-def _list_params(*, status: str | None, limit: int | None, cursor: str | None) -> dict[str, Any]:
-    p: dict[str, Any] = {}
-    if status is not None:
-        p["status"] = status
-    if limit is not None:
-        p["limit"] = limit
-    if cursor is not None:
-        p["cursor"] = cursor
-    return p
-
-
-def _create_body(
-    *,
-    schema_id: str,
-    document_ids: builtins.list[str],
-    include_provenance: bool | None,
-) -> dict[str, Any]:
-    body: dict[str, Any] = {"schema_id": schema_id, "document_ids": document_ids}
-    if include_provenance is not None:
-        body["include_provenance"] = include_provenance
-    return body
+from talonic.resources._base import compact
 
 
 class Jobs:
@@ -40,30 +18,35 @@ class Jobs:
         self,
         *,
         schema_id: str,
-        document_ids: builtins.list[str],
-        include_provenance: bool | None = None,
+        document_ids: builtins.list[str] | None = None,
+        name: str | None = None,
     ) -> WithRateLimit[Any]:
+        """Start a batch job applying a saved schema to documents.
+
+        Omit `document_ids` to run over every completed document in the workspace.
+        """
         return self._t.request(
             "POST",
             "/v1/jobs",
-            json=_create_body(
-                schema_id=schema_id,
-                document_ids=document_ids,
-                include_provenance=include_provenance,
-            ),
+            json=compact(schema_id=schema_id, document_ids=document_ids, name=name),
         )
 
     def list(
         self,
         *,
         status: str | None = None,
+        after: str | None = None,
+        before: str | None = None,
         limit: int | None = None,
         cursor: str | None = None,
+        order: str | None = None,
     ) -> WithRateLimit[Any]:
         return self._t.request(
             "GET",
             "/v1/jobs",
-            params=_list_params(status=status, limit=limit, cursor=cursor),
+            params=compact(
+                status=status, after=after, before=before, limit=limit, cursor=cursor, order=order
+            ),
         )
 
     def get(self, job_id: str) -> WithRateLimit[Any]:
@@ -84,30 +67,32 @@ class AsyncJobs:
         self,
         *,
         schema_id: str,
-        document_ids: builtins.list[str],
-        include_provenance: bool | None = None,
+        document_ids: builtins.list[str] | None = None,
+        name: str | None = None,
     ) -> WithRateLimit[Any]:
+        """Start a batch job applying a saved schema to documents. See `Jobs.create`."""
         return await self._t.request(
             "POST",
             "/v1/jobs",
-            json=_create_body(
-                schema_id=schema_id,
-                document_ids=document_ids,
-                include_provenance=include_provenance,
-            ),
+            json=compact(schema_id=schema_id, document_ids=document_ids, name=name),
         )
 
     async def list(
         self,
         *,
         status: str | None = None,
+        after: str | None = None,
+        before: str | None = None,
         limit: int | None = None,
         cursor: str | None = None,
+        order: str | None = None,
     ) -> WithRateLimit[Any]:
         return await self._t.request(
             "GET",
             "/v1/jobs",
-            params=_list_params(status=status, limit=limit, cursor=cursor),
+            params=compact(
+                status=status, after=after, before=before, limit=limit, cursor=cursor, order=order
+            ),
         )
 
     async def get(self, job_id: str) -> WithRateLimit[Any]:

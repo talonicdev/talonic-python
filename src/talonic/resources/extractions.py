@@ -8,23 +8,39 @@
 from __future__ import annotations
 
 import builtins
+from collections.abc import Mapping
 from typing import Any, Literal, overload
 
 from talonic._http import AsyncTransport, SyncTransport
 from talonic._types.rate_limit import WithRateLimit
+from talonic.errors import TalonicValidationError
+from talonic.resources._base import compact
+
+Corrections = Mapping[str, Any] | builtins.list[Mapping[str, Any]]
 
 
-def _list_params(
-    *, document_id: str | None, limit: int | None, cursor: str | None
-) -> dict[str, Any]:
-    p: dict[str, Any] = {}
-    if document_id is not None:
-        p["document_id"] = document_id
-    if limit is not None:
-        p["limit"] = limit
-    if cursor is not None:
-        p["cursor"] = cursor
-    return p
+def _corrections_body(corrections: Corrections) -> dict[str, Any]:
+    """Build the PATCH body: a flat map of field name → corrected value.
+
+    Accepts that map directly, or @talonic/node's list form
+    `[{"field": "vendor_name", "value": "Acme"}]`, which is flattened.
+    """
+    if isinstance(corrections, Mapping):
+        body = dict(corrections)
+    else:
+        body = {}
+        for item in corrections:
+            if "field" not in item or "value" not in item:
+                raise TalonicValidationError(
+                    message="Each correction needs a `field` and a `value`.",
+                    code="INVALID_CORRECTION",
+                )
+            body[str(item["field"])] = item["value"]
+    if not body:
+        raise TalonicValidationError(
+            message="patch() needs at least one correction.", code="INVALID_CORRECTION"
+        )
+    return body
 
 
 class Extractions:
@@ -35,13 +51,25 @@ class Extractions:
         self,
         *,
         document_id: str | None = None,
+        status: str | None = None,
+        after: str | None = None,
+        before: str | None = None,
         limit: int | None = None,
         cursor: str | None = None,
+        order: str | None = None,
     ) -> WithRateLimit[Any]:
         return self._t.request(
             "GET",
             "/v1/extractions",
-            params=_list_params(document_id=document_id, limit=limit, cursor=cursor),
+            params=compact(
+                document_id=document_id,
+                status=status,
+                after=after,
+                before=before,
+                limit=limit,
+                cursor=cursor,
+                order=order,
+            ),
         )
 
     def get(self, extraction_id: str) -> WithRateLimit[Any]:
@@ -55,27 +83,22 @@ class Extractions:
         self, extraction_id: str, *, format: Literal["csv"] | None = None
     ) -> WithRateLimit[Any] | str:
         if format == "csv":
-            # Bypass JSON parsing — return the raw response body.
-            # NOTE: errors here raise httpx.HTTPStatusError, not TalonicError.
-            # This is plan-as-written; resource-level error mapping for the
-            # bypass path is a v0.2 improvement.
-            r = self._t._client.get(
-                f"/v1/extractions/{extraction_id}/data", params={"format": "csv"}
+            result = self._t.request(
+                "GET", f"/v1/extractions/{extraction_id}/data", params={"format": "csv"}
             )
-            r.raise_for_status()
-            return r.text
+            return str(result.data)
         return self._t.request("GET", f"/v1/extractions/{extraction_id}/data")
 
-    def patch(
-        self,
-        extraction_id: str,
-        *,
-        corrections: builtins.list[dict[str, Any]],
-    ) -> WithRateLimit[Any]:
+    def patch(self, extraction_id: str, *, corrections: Corrections) -> WithRateLimit[Any]:
+        """Correct extracted values: `corrections={"vendor_name": "Acme Ltd."}`.
+
+        Corrected fields are locked at confidence 1.0. Fields the platform
+        withholds (reviewed or held for approval) come back in `cells_skipped`.
+        """
         return self._t.request(
             "PATCH",
             f"/v1/extractions/{extraction_id}/data",
-            json={"corrections": corrections},
+            json=_corrections_body(corrections),
         )
 
 
@@ -87,13 +110,25 @@ class AsyncExtractions:
         self,
         *,
         document_id: str | None = None,
+        status: str | None = None,
+        after: str | None = None,
+        before: str | None = None,
         limit: int | None = None,
         cursor: str | None = None,
+        order: str | None = None,
     ) -> WithRateLimit[Any]:
         return await self._t.request(
             "GET",
             "/v1/extractions",
-            params=_list_params(document_id=document_id, limit=limit, cursor=cursor),
+            params=compact(
+                document_id=document_id,
+                status=status,
+                after=after,
+                before=before,
+                limit=limit,
+                cursor=cursor,
+                order=order,
+            ),
         )
 
     async def get(self, extraction_id: str) -> WithRateLimit[Any]:
@@ -107,23 +142,16 @@ class AsyncExtractions:
         self, extraction_id: str, *, format: Literal["csv"] | None = None
     ) -> WithRateLimit[Any] | str:
         if format == "csv":
-            # Bypass JSON parsing — return the raw response body.
-            # NOTE: errors here raise httpx.HTTPStatusError, not TalonicError.
-            r = await self._t._client.get(
-                f"/v1/extractions/{extraction_id}/data", params={"format": "csv"}
+            result = await self._t.request(
+                "GET", f"/v1/extractions/{extraction_id}/data", params={"format": "csv"}
             )
-            r.raise_for_status()
-            return r.text
+            return str(result.data)
         return await self._t.request("GET", f"/v1/extractions/{extraction_id}/data")
 
-    async def patch(
-        self,
-        extraction_id: str,
-        *,
-        corrections: builtins.list[dict[str, Any]],
-    ) -> WithRateLimit[Any]:
+    async def patch(self, extraction_id: str, *, corrections: Corrections) -> WithRateLimit[Any]:
+        """Correct extracted values. See `Extractions.patch`."""
         return await self._t.request(
             "PATCH",
             f"/v1/extractions/{extraction_id}/data",
-            json={"corrections": corrections},
+            json=_corrections_body(corrections),
         )

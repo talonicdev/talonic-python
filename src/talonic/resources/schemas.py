@@ -6,6 +6,7 @@ from typing import Any
 
 from talonic._http import AsyncTransport, SyncTransport
 from talonic._types.rate_limit import WithRateLimit
+from talonic.resources._base import compact
 
 
 class Schemas:
@@ -14,8 +15,19 @@ class Schemas:
     def __init__(self, transport: SyncTransport) -> None:
         self._t = transport
 
-    def list(self) -> WithRateLimit[Any]:
-        return self._t.request("GET", "/v1/schemas")
+    def list(
+        self,
+        *,
+        search: str | None = None,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: str | None = None,
+    ) -> WithRateLimit[Any]:
+        return self._t.request(
+            "GET",
+            "/v1/schemas",
+            params=compact(search=search, limit=limit, cursor=cursor, order=order),
+        )
 
     def get(self, schema_id: str) -> WithRateLimit[Any]:
         return self._t.request("GET", f"/v1/schemas/{schema_id}")
@@ -59,8 +71,19 @@ class AsyncSchemas:
     def __init__(self, transport: AsyncTransport) -> None:
         self._t = transport
 
-    async def list(self) -> WithRateLimit[Any]:
-        return await self._t.request("GET", "/v1/schemas")
+    async def list(
+        self,
+        *,
+        search: str | None = None,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: str | None = None,
+    ) -> WithRateLimit[Any]:
+        return await self._t.request(
+            "GET",
+            "/v1/schemas",
+            params=compact(search=search, limit=limit, cursor=cursor, order=order),
+        )
 
     async def get(self, schema_id: str) -> WithRateLimit[Any]:
         return await self._t.request("GET", f"/v1/schemas/{schema_id}")

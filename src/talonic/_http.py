@@ -8,11 +8,9 @@ retry-decision logic, exponential backoff with jitter, header parsing.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import json as _json_module
 import random
 import time
-from json import JSONDecodeError
 from typing import Any, cast
 
 import httpx
@@ -52,8 +50,11 @@ class BaseTransport:
 
     def _should_retry_status(self, status: int, body: dict[str, Any] | None) -> bool:
         """Status alone says retryable; but the API can opt out with `retryable: false`."""
-        if body is not None and body.get("retryable") is False:
-            return False
+        if body is not None:
+            nested = body.get("error")
+            flag = nested.get("retryable") if isinstance(nested, dict) else body.get("retryable")
+            if flag is False:
+                return False
         return status == 429 or 500 <= status <= 504
 
     def _should_retry_attempt(self, attempt: int) -> bool:
@@ -79,21 +80,68 @@ class BaseTransport:
             return None
 
 
-def _build_error(response: httpx.Response) -> TalonicError:
-    """Map an HTTP response to the right TalonicError subclass."""
-    body: dict[str, Any] = {}
-    with contextlib.suppress(JSONDecodeError):
+def _json_object(response: httpx.Response) -> dict[str, Any]:
+    """Decode a response body as a JSON object; anything else yields an empty dict."""
+    try:
         body = response.json()
+    except ValueError:
+        return {}
+    return body if isinstance(body, dict) else {}
+
+
+def _parse_success(response: httpx.Response) -> Any:  # noqa: ANN401
+    """Decode a 2xx body: JSON when the API sends JSON, raw text otherwise (e.g. CSV)."""
+    if not response.content:
+        return {}
+    content_type = response.headers.get("content-type", "").lower()
+    if content_type.startswith("text/"):
+        return response.text
+    try:
+        return response.json()
+    except ValueError:
+        return response.text
+
+
+def _build_error(response: httpx.Response) -> TalonicError:
+    """Map an HTTP response to the right TalonicError subclass.
+
+    Understands the flat production shape (`{code, message, request_id, ...}`),
+    the nested reference shape (`{error: {code, message, ...}}`) and the
+    endpoint-level shape (`{error: "missing_document", message: "..."}`).
+    """
+    body = _json_object(response)
+    nested = body.get("error")
+    source: dict[str, Any] = nested if isinstance(nested, dict) else body
+
+    raw_message = source.get("message")
+    if isinstance(raw_message, list):
+        message = "; ".join(str(m) for m in raw_message)
+    elif isinstance(raw_message, str) and raw_message:
+        message = raw_message
+    else:
+        message = response.text or response.reason_phrase or f"HTTP {response.status_code}"
+
+    raw_code = source.get("code")
+    if isinstance(raw_code, str) and raw_code:
+        code = raw_code
+    elif isinstance(nested, str):
+        code = nested
+    else:
+        code = ""
+
+    request_id = (
+        source.get("request_id") or body.get("request_id") or response.headers.get("x-request-id")
+    )
+
     cls = classify_http_error(response.status_code)
-    rate_limit = parse_rate_limit(response.headers)
     kwargs: dict[str, Any] = {
-        "message": body.get("message", response.text or response.reason_phrase or "request failed"),
+        "message": message,
         "status": response.status_code,
-        "code": body.get("code", ""),
-        "request_id": body.get("request_id"),
+        "code": code,
+        "request_id": request_id if isinstance(request_id, str) else None,
     }
     if cls is TalonicRateLimitError:
-        kwargs["rate_limit"] = rate_limit
+        kwargs["rate_limit"] = parse_rate_limit(response.headers)
     return cls(**kwargs)
 
 
@@ -125,7 +173,7 @@ class SyncTransport(BaseTransport):
         *,
         params: dict[str, Any] | None = None,
         json: dict[str, Any] | None = None,
-        files: dict[str, Any] | None = None,
+        files: Any = None,  # noqa: ANN401 — httpx multipart: mapping or list of tuples
         data: dict[str, Any] | None = None,
     ) -> WithRateLimit[Any]:
         # Serialize JSON manually so we control formatting (spaces after separators).
@@ -153,15 +201,12 @@ class SyncTransport(BaseTransport):
                 last_exc = TalonicNetworkError(message=str(exc), code="NETWORK")
             else:
                 if response.status_code < 400:
-                    body = response.json() if response.content else {}
                     return WithRateLimit(
-                        data=body,
+                        data=_parse_success(response),
                         rate_limit=parse_rate_limit(response.headers),
                         cost=parse_cost(response.headers),
                     )
-                body = {}
-                with contextlib.suppress(JSONDecodeError):
-                    body = response.json()
+                body = _json_object(response)
                 if self._should_retry_status(
                     response.status_code, body
                 ) and self._should_retry_attempt(attempt):
@@ -209,7 +254,7 @@ class AsyncTransport(BaseTransport):
         *,
         params: dict[str, Any] | None = None,
         json: dict[str, Any] | None = None,
-        files: dict[str, Any] | None = None,
+        files: Any = None,  # noqa: ANN401 — httpx multipart: mapping or list of tuples
         data: dict[str, Any] | None = None,
     ) -> WithRateLimit[Any]:
         # Serialize JSON manually so we control formatting (spaces after separators).
@@ -237,15 +282,12 @@ class AsyncTransport(BaseTransport):
                 last_exc = TalonicNetworkError(message=str(exc), code="NETWORK")
             else:
                 if response.status_code < 400:
-                    body = response.json() if response.content else {}
                     return WithRateLimit(
-                        data=body,
+                        data=_parse_success(response),
                         rate_limit=parse_rate_limit(response.headers),
                         cost=parse_cost(response.headers),
                     )
-                body = {}
-                with contextlib.suppress(JSONDecodeError):
-                    body = response.json()
+                body = _json_object(response)
                 if self._should_retry_status(
                     response.status_code, body
                 ) and self._should_retry_attempt(attempt):

@@ -7,18 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.1.0] - 2026-05-18
+## [0.1.0] - Unreleased
+
+First public release. Mirrors `@talonic/node@0.1.24`: 28 operations with both a sync (`Talonic`) and an async (`AsyncTalonic`) client, plus a `talonic` CLI.
 
 ### Added
 
-- Initial release. Mirrors `@talonic/node@0.1.x` (26 ops across 8 categories) with both sync (`Talonic`) and async (`AsyncTalonic`) clients.
-- Hybrid build: Pydantic v2 response models generated from `@talonic/docs/openapi.json` via `datamodel-code-generator`; hand-written transport, resources, and CLI.
-- `talonic` CLI built on Typer (`talonic schemas list`, `talonic extract …`, `talonic search …`, `talonic credits balance`, etc.).
-- PyPI Trusted Publisher (OIDC) — no long-lived secrets.
-- CI: lint (`ruff`), typecheck (`mypy --strict`), spec-drift check, tests across Python 3.10/3.11/3.12/3.13 on Ubuntu + macOS.
+- `extract()` and `search()` on the client; `documents`, `extractions`, `fields`, `jobs`, `schemas`, `credits` resources.
+- `pricing.get()`: the public credit pricing catalog (`GET /v1/pricing`).
+- `usage.get_by_function(days)`: per-function credit consumption (`GET /v1/usage/credits`).
+- `extract()` accepts `instructions`, `options`, `content_type` and a JSON-string `schema`, next to `include_markdown` / `include_provenance`.
+- List filters the API supports: `order` everywhere, `status` / `after` / `before` on extractions and jobs, `search` / `limit` / `cursor` on schemas.
+- `python -m talonic` runs the CLI regardless of PATH order.
+- Hybrid build: Pydantic v2 response models generated from `@talonic/docs/openapi.json` (spec 0.21.68) via `datamodel-code-generator`; hand-written transport, resources and CLI.
+- PyPI Trusted Publisher (OIDC), no long-lived secrets.
+- CI: lint (`ruff`), typecheck (`mypy --strict`), spec-drift check, tests on Python 3.10 to 3.14, Ubuntu and macOS.
+
+### Fixed before release
+
+Found by auditing every call against the Node SDK and the API's request validation.
+
+- `search()` sent the query as `query`; the API reads `q`, so every search came back empty.
+- `extract()` now always sends multipart form fields. The JSON body used for `file_url` / `document_id` was rejected (the API validates `schema` as a JSON string), and `include_markdown=True` was sent as `"True"`, which the API rejects (it accepts only `"true"` / `"false"`).
+- Upload content types come from a fixed extension table instead of the host's `mimetypes` database, which varies by OS and Python version.
+- `extractions.patch()` sends the flat `{field: value}` map the API expects, not a `corrections` wrapper (which would have been stored as a field called `corrections`). The list form `[{"field": ..., "value": ...}]` is still accepted and flattened.
+- `documents.filter()` sends `fieldId`, `page` and `source_id`; it sent `cursor` and `source_connection_id`, which the API silently drops.
+- `fields.list()` filters by `cluster_id` (was `cluster`, silently ignored).
+- `jobs.create()` no longer requires `document_ids` (omit it to run over every completed document) and accepts `name`; `include_provenance` was never an API parameter.
+- `documents.re_extract()` and `fields.similar()` no longer take parameters the API ignores.
+- `extractions.get_data(format="csv")` goes through the normal transport, so failures raise `TalonicError` subclasses and are retried like any other call.
+- Error mapping understands every shape the API returns (flat, nested, and `{error: "<code>", message}`), joins validation message lists, falls back to the `x-request-id` header, and no longer crashes on a non-object error body.
+- CLI commands print a one-line error and exit 1 on any API failure instead of a traceback.
+- Generated models import without the optional `email-validator` package.
+- Test suite runs on current `pytest-asyncio` (the unset loop-scope warning was fatal under `filterwarnings = error`).
 
 ### Known limitations (v0.1.0)
 
-- `extract()` requires either a `schema` or `schema_id` (auto-populates `required` from `properties` when missing — same guardrail as `@talonic/node`).
+- `extract()` requires either a `schema` or a `schema_id` (auto-populates `required` from `properties` when missing, the same guardrail as `@talonic/node`).
 - `is_not_empty` filter checks materialized values; expect a few seconds' lag after extraction for batch documents.
-- API coverage matches Node SDK (~18% of the full spec); broader SDK expansion planned for v0.2.
+- Responses are returned as plain dicts in `.data`; the generated Pydantic models are available under `talonic._models` but are not wired into the client yet.
+- API coverage matches the Node SDK (a small part of the full API); broader coverage is planned for v0.2.
