@@ -53,6 +53,14 @@ def main() -> int:
         "--snake-case-field",
         "--reuse-model",
         "--disable-timestamp",
+        # Keep `format: email` as a plain str: EmailStr needs the optional
+        # email-validator package, which the SDK does not depend on.
+        "--type-mappings",
+        "email=string",
+        # Pin the formatter instead of following the tool's changing default;
+        # ruff normalises the result below.
+        "--formatters",
+        "builtin",
     ]
     print("$", " ".join(cmd))
     result = subprocess.run(cmd, check=False)
