@@ -49,6 +49,7 @@ Homepage = "https://talonic.com"
 Repository = "https://github.com/talonicdev/talonic-python"
 Documentation = "https://github.com/talonicdev/talonic-python#readme"
 Issues = "https://github.com/talonicdev/talonic-python/issues"
+Changelog = "https://github.com/talonicdev/talonic-python/blob/main/CHANGELOG.md"
 
 [tool.hatch.version]
 path = "src/talonic/_version.py"

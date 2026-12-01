@@ -7,11 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-01
+
+### Changed
+
+- `extract()` waits up to 300 seconds by default instead of 60. The new client option `extract_timeout` sets it; every other call keeps `timeout` (60 seconds).
+- `extract()` is not sent again after it timed out. Before, a slow extraction was retried and the same file was uploaded a second time. A timeout while connecting, a `429` and a `500` to `504` response are retried as before.
+
+### Fixed
+
+- The package's import and version checks run with the test suite again (the file was never collected).
+
 ### Documentation
 
-- README rewritten: API key setup, document sources, background processing, recipes, command line, retries, errors, rate limits and cost.
+- README rewritten: API key setup, document sources, background processing, recipes, command line, retries, errors, rate limits and cost. The PyPI page shows it from this release on.
 - Runnable scripts and a sample document in `examples/`.
 - `CONTRIBUTING.md` (setup, checks, generated models, release process) and `SECURITY.md` (how to report a vulnerability).
+- The project links on PyPI include the changelog.
 
 ## [0.1.0] - 2026-12-01
 

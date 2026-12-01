@@ -19,6 +19,8 @@ class TalonicConfig:
         timeout:     Per-request timeout in seconds. Default 60.
         max_retries: Retries on 429/500-504/network/timeout. Default 3.
         transport:   Optional httpx transport for testing (e.g. httpx.MockTransport).
+        extract_timeout: Timeout in seconds for `extract()`, which waits for the
+                     document to be read and extracted. Default 300.
     """
 
     api_key: str | None = None
@@ -26,6 +28,7 @@ class TalonicConfig:
     timeout: float = 60.0
     max_retries: int = 3
     transport: Any = None  # httpx.BaseTransport | httpx.AsyncBaseTransport | None
+    extract_timeout: float = 300.0
 
     def __post_init__(self) -> None:
         # API key: explicit > env > error.

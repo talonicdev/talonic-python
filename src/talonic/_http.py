@@ -1,8 +1,8 @@
 """HTTP transport for the Talonic SDK.
 
 BaseTransport holds pure, side-effect-free helpers shared between
-SyncTransport (Task 11) and AsyncTransport (Task 12): header building,
-retry-decision logic, exponential backoff with jitter, header parsing.
+SyncTransport and AsyncTransport: header building, retry-decision logic,
+exponential backoff with jitter, header parsing.
 """
 
 from __future__ import annotations
@@ -60,6 +60,19 @@ class BaseTransport:
     def _should_retry_attempt(self, attempt: int) -> bool:
         """Attempt 0 is the first request; we retry up to max_retries times."""
         return attempt < self._config.max_retries
+
+    def _may_resend_after_timeout(
+        self, exc: httpx.TimeoutException, retry_after_timeout: bool
+    ) -> bool:
+        """Whether a request that timed out may be sent again.
+
+        Calls that upload work (`extract`) pass `retry_after_timeout=False`: once
+        the request is on the wire the server may still be processing it, and a
+        second send would upload the document twice. A timeout while connecting
+        (or waiting for a free connection) means nothing was sent, so that is
+        always safe to retry.
+        """
+        return retry_after_timeout or isinstance(exc, httpx.ConnectTimeout | httpx.PoolTimeout)
 
     def _backoff_delay(self, attempt: int) -> float:
         """Exponential backoff with full jitter, capped at _BACKOFF_CAP_SECONDS."""
@@ -175,6 +188,8 @@ class SyncTransport(BaseTransport):
         json: dict[str, Any] | None = None,
         files: Any = None,  # noqa: ANN401 — httpx multipart: mapping or list of tuples
         data: dict[str, Any] | None = None,
+        timeout: float | None = None,
+        retry_after_timeout: bool = True,
     ) -> WithRateLimit[Any]:
         # Serialize JSON manually so we control formatting (spaces after separators).
         content: bytes | None = None
@@ -194,9 +209,12 @@ class SyncTransport(BaseTransport):
                     files=files,
                     data=data,
                     headers=extra_headers if extra_headers else None,
+                    timeout=timeout if timeout is not None else httpx.USE_CLIENT_DEFAULT,
                 )
             except httpx.TimeoutException as exc:
                 last_exc = TalonicTimeoutError(message=str(exc), code="TIMEOUT")
+                if not self._may_resend_after_timeout(exc, retry_after_timeout):
+                    raise last_exc from exc
             except httpx.NetworkError as exc:
                 last_exc = TalonicNetworkError(message=str(exc), code="NETWORK")
             else:
@@ -256,6 +274,8 @@ class AsyncTransport(BaseTransport):
         json: dict[str, Any] | None = None,
         files: Any = None,  # noqa: ANN401 — httpx multipart: mapping or list of tuples
         data: dict[str, Any] | None = None,
+        timeout: float | None = None,
+        retry_after_timeout: bool = True,
     ) -> WithRateLimit[Any]:
         # Serialize JSON manually so we control formatting (spaces after separators).
         content: bytes | None = None
@@ -275,9 +295,12 @@ class AsyncTransport(BaseTransport):
                     files=files,
                     data=data,
                     headers=extra_headers if extra_headers else None,
+                    timeout=timeout if timeout is not None else httpx.USE_CLIENT_DEFAULT,
                 )
             except httpx.TimeoutException as exc:
                 last_exc = TalonicTimeoutError(message=str(exc), code="TIMEOUT")
+                if not self._may_resend_after_timeout(exc, retry_after_timeout):
+                    raise last_exc from exc
             except httpx.NetworkError as exc:
                 last_exc = TalonicNetworkError(message=str(exc), code="NETWORK")
             else:

@@ -166,6 +166,7 @@ class Talonic:
         base_url: str | None = None,
         timeout: float = 60.0,
         max_retries: int = 3,
+        extract_timeout: float = 300.0,
         transport: httpx.BaseTransport | None = None,
     ) -> None:
         self._config = TalonicConfig(
@@ -173,6 +174,7 @@ class Talonic:
             base_url=base_url,
             timeout=timeout,
             max_retries=max_retries,
+            extract_timeout=extract_timeout,
             transport=transport,
         )
         self._transport = SyncTransport(self._config)
@@ -216,6 +218,10 @@ class Talonic:
         `file_url` or `document_id`) and either an inline JSON `schema` or a
         saved `schema_id`. The payload is in `.data` (`.data["data"]` holds the
         extracted values, `.data["confidence"]` the per-field confidence).
+
+        Waits up to the client's `extract_timeout` (300 seconds by default). A
+        call that times out is not sent again, so a slow extraction never
+        uploads the document twice.
         """
         parts = _build_extract_multipart(
             file_path=os.fspath(file_path) if file_path is not None else None,
@@ -231,7 +237,13 @@ class Talonic:
             include_markdown=include_markdown,
             include_provenance=include_provenance,
         )
-        return self._transport.request("POST", "/v1/extract", files=parts)
+        return self._transport.request(
+            "POST",
+            "/v1/extract",
+            files=parts,
+            timeout=self._config.extract_timeout,
+            retry_after_timeout=False,
+        )
 
     def search(self, query: str, *, limit: int | None = None) -> WithRateLimit[Any]:
         """Omnisearch across documents, field values, sources, schemas and fields."""
@@ -251,6 +263,7 @@ class AsyncTalonic:
         base_url: str | None = None,
         timeout: float = 60.0,
         max_retries: int = 3,
+        extract_timeout: float = 300.0,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self._config = TalonicConfig(
@@ -258,6 +271,7 @@ class AsyncTalonic:
             base_url=base_url,
             timeout=timeout,
             max_retries=max_retries,
+            extract_timeout=extract_timeout,
             transport=transport,
         )
         self._transport = AsyncTransport(self._config)
@@ -301,6 +315,10 @@ class AsyncTalonic:
         `file_url` or `document_id`) and either an inline JSON `schema` or a
         saved `schema_id`. The payload is in `.data` (`.data["data"]` holds the
         extracted values, `.data["confidence"]` the per-field confidence).
+
+        Waits up to the client's `extract_timeout` (300 seconds by default). A
+        call that times out is not sent again, so a slow extraction never
+        uploads the document twice.
         """
         parts = _build_extract_multipart(
             file_path=os.fspath(file_path) if file_path is not None else None,
@@ -316,7 +334,13 @@ class AsyncTalonic:
             include_markdown=include_markdown,
             include_provenance=include_provenance,
         )
-        return await self._transport.request("POST", "/v1/extract", files=parts)
+        return await self._transport.request(
+            "POST",
+            "/v1/extract",
+            files=parts,
+            timeout=self._config.extract_timeout,
+            retry_after_timeout=False,
+        )
 
     async def search(self, query: str, *, limit: int | None = None) -> WithRateLimit[Any]:
         params: dict[str, Any] = {"q": query}

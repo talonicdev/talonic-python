@@ -279,11 +279,14 @@ client = Talonic(
     api_key="tlnc_...",  # default: the TALONIC_API_KEY environment variable
     base_url="https://api.talonic.com",  # default; or the TALONIC_BASE_URL environment variable
     timeout=60.0,  # seconds per request
+    extract_timeout=300.0,  # seconds for extract(), which waits while the document is read
     max_retries=3,  # retries after the first attempt
 )
 ```
 
 Requests are retried on `429`, on `500` to `504`, on network errors and on timeouts. The wait between attempts grows exponentially with random jitter and is capped at 16 seconds; a `Retry-After` header from the API takes precedence. When the API marks an error as not retryable, the SDK raises it at once. Set `max_retries=0` to turn retries off.
+
+`extract()` has its own, longer timeout because it waits while the document is read and extracted. If that time runs out, the SDK raises `TalonicTimeoutError` and does not send the request again: the upload may already be processing, and a second send would store the document twice. Look for it with `client.documents.list()` before uploading the file again.
 
 ## Errors
 
