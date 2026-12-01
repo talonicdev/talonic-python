@@ -4,7 +4,13 @@ import httpx
 import pytest
 import respx
 
-from talonic import AsyncTalonic, Talonic, TalonicTimeoutError
+from talonic import (
+    AsyncTalonic,
+    Talonic,
+    TalonicNetworkError,
+    TalonicServerError,
+    TalonicTimeoutError,
+)
 from talonic._config import TalonicConfig
 from talonic._http import BaseTransport
 
@@ -126,3 +132,70 @@ async def test_async_extract_is_retried_when_the_connection_was_never_made():
         r = await c.extract(document_id="doc_1", schema=SCHEMA)
     assert r.data["status"] == "complete"
     assert extract.call_count == 2
+
+
+# --- extract() is sent again only when the API clearly did not start working on it ---
+
+
+@pytest.mark.parametrize("status", [500, 502, 504])
+@respx.mock
+def test_extract_is_not_sent_again_after_an_ambiguous_server_error(status):
+    """A gateway can answer 5xx after the upload arrived and is being processed."""
+    extract = respx.post(EXTRACT_URL).mock(return_value=httpx.Response(status))
+    with Talonic(api_key="tlnc_x", max_retries=3) as c, pytest.raises(TalonicServerError):
+        c.extract(document_id="doc_1", schema=SCHEMA)
+    assert extract.call_count == 1
+
+
+@respx.mock
+def test_extract_is_retried_when_rate_limited():
+    extract = respx.post(EXTRACT_URL).mock(side_effect=[httpx.Response(429), _ok()])
+    with Talonic(api_key="tlnc_x", max_retries=3) as c:
+        r = c.extract(document_id="doc_1", schema=SCHEMA)
+    assert r.data["status"] == "complete"
+    assert extract.call_count == 2
+
+
+@respx.mock
+def test_extract_is_not_sent_again_when_the_connection_breaks_mid_request():
+    extract = respx.post(EXTRACT_URL).mock(side_effect=httpx.ReadError("connection reset"))
+    with Talonic(api_key="tlnc_x", max_retries=3) as c, pytest.raises(TalonicNetworkError):
+        c.extract(document_id="doc_1", schema=SCHEMA)
+    assert extract.call_count == 1
+
+
+@respx.mock
+def test_extract_is_retried_when_the_connection_is_refused():
+    extract = respx.post(EXTRACT_URL).mock(side_effect=[httpx.ConnectError("refused"), _ok()])
+    with Talonic(api_key="tlnc_x", max_retries=3) as c:
+        r = c.extract(document_id="doc_1", schema=SCHEMA)
+    assert r.data["status"] == "complete"
+    assert extract.call_count == 2
+
+
+@respx.mock
+def test_other_calls_are_still_retried_on_a_500_and_a_broken_connection():
+    schemas = respx.get(SCHEMAS_URL).mock(
+        side_effect=[httpx.Response(500), httpx.ReadError("connection reset"), _empty_list()]
+    )
+    with Talonic(api_key="tlnc_x", max_retries=3) as c:
+        c.schemas.list()
+    assert schemas.call_count == 3
+
+
+@respx.mock
+async def test_async_extract_is_not_sent_again_after_a_bad_gateway():
+    extract = respx.post(EXTRACT_URL).mock(return_value=httpx.Response(502))
+    async with AsyncTalonic(api_key="tlnc_x", max_retries=3) as c:
+        with pytest.raises(TalonicServerError):
+            await c.extract(document_id="doc_1", schema=SCHEMA)
+    assert extract.call_count == 1
+
+
+@respx.mock
+async def test_async_extract_is_not_sent_again_when_the_connection_breaks_mid_request():
+    extract = respx.post(EXTRACT_URL).mock(side_effect=httpx.ReadError("connection reset"))
+    async with AsyncTalonic(api_key="tlnc_x", max_retries=3) as c:
+        with pytest.raises(TalonicNetworkError):
+            await c.extract(document_id="doc_1", schema=SCHEMA)
+    assert extract.call_count == 1

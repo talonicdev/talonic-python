@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-01
+
+### Changed
+
+- `extract()` is sent again only when the API clearly did not start working on it: on `429`, on `503`, or when the connection could not be made. It is no longer retried after a `500`, `502` or `504` or after a connection that broke mid-request, because a gateway can answer that way while the upload is already being processed, and each retry uploaded the document again. Every other call is retried as before.
+
 ## [0.1.3] - 2026-12-01
 
 ### Fixed

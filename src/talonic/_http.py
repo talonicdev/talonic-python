@@ -48,31 +48,40 @@ class BaseTransport:
             "Accept": "application/json",
         }
 
-    def _should_retry_status(self, status: int, body: dict[str, Any] | None) -> bool:
-        """Status alone says retryable; but the API can opt out with `retryable: false`."""
+    def _should_retry_status(
+        self, status: int, body: dict[str, Any] | None, resend_if_unsure: bool = True
+    ) -> bool:
+        """Status alone says retryable; but the API can opt out with `retryable: false`.
+
+        Calls that must not be duplicated (`resend_if_unsure=False`, i.e. `extract`)
+        are retried only on 429 and 503, where the API answered before starting
+        the work. A 500, 502 or 504 can come from a gateway after the upload
+        arrived and is being processed, so those are raised instead.
+        """
         if body is not None:
             nested = body.get("error")
             flag = nested.get("retryable") if isinstance(nested, dict) else body.get("retryable")
             if flag is False:
                 return False
+        if not resend_if_unsure:
+            return status in (429, 503)
         return status == 429 or 500 <= status <= 504
 
     def _should_retry_attempt(self, attempt: int) -> bool:
         """Attempt 0 is the first request; we retry up to max_retries times."""
         return attempt < self._config.max_retries
 
-    def _may_resend_after_timeout(
-        self, exc: httpx.TimeoutException, retry_after_timeout: bool
-    ) -> bool:
-        """Whether a request that timed out may be sent again.
+    def _may_resend_after_failure(self, exc: httpx.TransportError, resend_if_unsure: bool) -> bool:
+        """Whether a request that failed without an answer may be sent again.
 
-        Calls that upload work (`extract`) pass `retry_after_timeout=False`: once
-        the request is on the wire the server may still be processing it, and a
-        second send would upload the document twice. A timeout while connecting
-        (or waiting for a free connection) means nothing was sent, so that is
-        always safe to retry.
+        Calls that upload work (`extract`) pass `resend_if_unsure=False`: once the
+        request is on the wire the server may still be processing it, and a second
+        send would upload the document twice. A failure to connect (or to get a
+        free connection) means nothing was sent, so that is always safe to retry.
         """
-        return retry_after_timeout or isinstance(exc, httpx.ConnectTimeout | httpx.PoolTimeout)
+        return resend_if_unsure or isinstance(
+            exc, httpx.ConnectError | httpx.ConnectTimeout | httpx.PoolTimeout
+        )
 
     def _backoff_delay(self, attempt: int) -> float:
         """Exponential backoff with full jitter, capped at _BACKOFF_CAP_SECONDS."""
@@ -189,7 +198,7 @@ class SyncTransport(BaseTransport):
         files: Any = None,  # noqa: ANN401 — httpx multipart: mapping or list of tuples
         data: dict[str, Any] | None = None,
         timeout: float | None = None,
-        retry_after_timeout: bool = True,
+        resend_if_unsure: bool = True,
     ) -> WithRateLimit[Any]:
         # Serialize JSON manually so we control formatting (spaces after separators).
         content: bytes | None = None
@@ -213,10 +222,12 @@ class SyncTransport(BaseTransport):
                 )
             except httpx.TimeoutException as exc:
                 last_exc = TalonicTimeoutError(message=str(exc), code="TIMEOUT")
-                if not self._may_resend_after_timeout(exc, retry_after_timeout):
+                if not self._may_resend_after_failure(exc, resend_if_unsure):
                     raise last_exc from exc
             except httpx.NetworkError as exc:
                 last_exc = TalonicNetworkError(message=str(exc), code="NETWORK")
+                if not self._may_resend_after_failure(exc, resend_if_unsure):
+                    raise last_exc from exc
             else:
                 if response.status_code < 400:
                     return WithRateLimit(
@@ -226,7 +237,7 @@ class SyncTransport(BaseTransport):
                     )
                 body = _json_object(response)
                 if self._should_retry_status(
-                    response.status_code, body
+                    response.status_code, body, resend_if_unsure
                 ) and self._should_retry_attempt(attempt):
                     delay = self._retry_after_seconds(response.headers) or self._backoff_delay(
                         attempt
@@ -275,7 +286,7 @@ class AsyncTransport(BaseTransport):
         files: Any = None,  # noqa: ANN401 — httpx multipart: mapping or list of tuples
         data: dict[str, Any] | None = None,
         timeout: float | None = None,
-        retry_after_timeout: bool = True,
+        resend_if_unsure: bool = True,
     ) -> WithRateLimit[Any]:
         # Serialize JSON manually so we control formatting (spaces after separators).
         content: bytes | None = None
@@ -299,10 +310,12 @@ class AsyncTransport(BaseTransport):
                 )
             except httpx.TimeoutException as exc:
                 last_exc = TalonicTimeoutError(message=str(exc), code="TIMEOUT")
-                if not self._may_resend_after_timeout(exc, retry_after_timeout):
+                if not self._may_resend_after_failure(exc, resend_if_unsure):
                     raise last_exc from exc
             except httpx.NetworkError as exc:
                 last_exc = TalonicNetworkError(message=str(exc), code="NETWORK")
+                if not self._may_resend_after_failure(exc, resend_if_unsure):
+                    raise last_exc from exc
             else:
                 if response.status_code < 400:
                     return WithRateLimit(
@@ -312,7 +325,7 @@ class AsyncTransport(BaseTransport):
                     )
                 body = _json_object(response)
                 if self._should_retry_status(
-                    response.status_code, body
+                    response.status_code, body, resend_if_unsure
                 ) and self._should_retry_attempt(attempt):
                     delay = self._retry_after_seconds(response.headers) or self._backoff_delay(
                         attempt

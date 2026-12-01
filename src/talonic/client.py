@@ -219,9 +219,11 @@ class Talonic:
         saved `schema_id`. The payload is in `.data` (`.data["data"]` holds the
         extracted values, `.data["confidence"]` the per-field confidence).
 
-        Waits up to the client's `extract_timeout` (300 seconds by default). A
-        call that times out is not sent again, so a slow extraction never
-        uploads the document twice.
+        Waits up to the client's `extract_timeout` (300 seconds by default). The
+        call is sent again only when the API clearly did not start working on it
+        (429, 503, or the connection could not be made). After a timeout, a broken
+        connection or another server error it raises at once, so a slow extraction
+        never uploads the document twice.
         """
         parts = _build_extract_multipart(
             file_path=os.fspath(file_path) if file_path is not None else None,
@@ -242,7 +244,7 @@ class Talonic:
             "/v1/extract",
             files=parts,
             timeout=self._config.extract_timeout,
-            retry_after_timeout=False,
+            resend_if_unsure=False,
         )
 
     def search(self, query: str, *, limit: int | None = None) -> WithRateLimit[Any]:
@@ -316,9 +318,11 @@ class AsyncTalonic:
         saved `schema_id`. The payload is in `.data` (`.data["data"]` holds the
         extracted values, `.data["confidence"]` the per-field confidence).
 
-        Waits up to the client's `extract_timeout` (300 seconds by default). A
-        call that times out is not sent again, so a slow extraction never
-        uploads the document twice.
+        Waits up to the client's `extract_timeout` (300 seconds by default). The
+        call is sent again only when the API clearly did not start working on it
+        (429, 503, or the connection could not be made). After a timeout, a broken
+        connection or another server error it raises at once, so a slow extraction
+        never uploads the document twice.
         """
         parts = _build_extract_multipart(
             file_path=os.fspath(file_path) if file_path is not None else None,
@@ -339,7 +343,7 @@ class AsyncTalonic:
             "/v1/extract",
             files=parts,
             timeout=self._config.extract_timeout,
-            retry_after_timeout=False,
+            resend_if_unsure=False,
         )
 
     async def search(self, query: str, *, limit: int | None = None) -> WithRateLimit[Any]:
