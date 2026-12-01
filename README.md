@@ -36,6 +36,7 @@ print(result.data["data"])
 - Python 3.10 to 3.14. Three runtime dependencies: `httpx`, `pydantic`, `typer`.
 
 > **Building an AI agent?** [`@talonic/mcp`](https://github.com/talonicdev/talonic-mcp) exposes Talonic as a Model Context Protocol server, hosted at `https://mcp.talonic.com/mcp`.
+>
 > **Working in Node.js or TypeScript?** See [`@talonic/node`](https://github.com/talonicdev/talonic-node).
 
 ## Contents
