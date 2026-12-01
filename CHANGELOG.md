@@ -19,7 +19,7 @@ First public release. Mirrors `@talonic/node@0.1.24`: 28 operations with both a 
 - `extract()` accepts `instructions`, `options`, `content_type` and a JSON-string `schema`, next to `include_markdown` / `include_provenance`.
 - List filters the API supports: `order` everywhere, `status` / `after` / `before` on extractions and jobs, `search` / `limit` / `cursor` on schemas.
 - `python -m talonic` runs the CLI regardless of PATH order.
-- Hybrid build: Pydantic v2 response models generated from `@talonic/docs/openapi.json` (spec 0.21.68) via `datamodel-code-generator`; hand-written transport, resources and CLI.
+- Hybrid build: Pydantic v2 response models generated from `@talonic/docs/openapi.json` (spec 0.21.102) via `datamodel-code-generator`; hand-written transport, resources and CLI.
 - PyPI Trusted Publisher (OIDC), no long-lived secrets.
 - CI: lint (`ruff`), typecheck (`mypy --strict`), spec-drift check, tests on Python 3.10 to 3.14, Ubuntu and macOS.
 

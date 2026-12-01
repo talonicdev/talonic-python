@@ -11,6 +11,34 @@ from uuid import UUID
 from pydantic import AnyUrl, AwareDatetime, BaseModel, ConfigDict, Field, RootModel
 
 
+class Role(Enum):
+    from_ = "from"
+    to = "to"
+    cc = "cc"
+    attendee = "attendee"
+    author = "author"
+
+
+class DocumentParty(BaseModel):
+    """
+    One party of a document: a typed identifier and, optionally, its role. An address also stands for its domain unless it is a public mail provider's.
+    """
+
+    id: str = Field(..., examples=["email:jane@acme.com"], max_length=320)
+    """
+    `email:jane@acme.com`, `domain:acme.com`, `phone:+4930123456`, `handle:<scope>:<id>` or `entity:<id>` (a bare address reads as `email:`).
+    """
+    role: Role | None = None
+
+
+class Account(BaseModel):
+    id: UUID
+    name: str = Field(..., examples=["Filu"])
+    aliases: list[str] = Field(..., examples=[["Filu Group GmbH"]])
+    description: str | None = None
+    created_at: AwareDatetime | None = None
+
+
 class Documents(BaseModel):
     total: int | None = None
     completed: int | None = None
@@ -214,7 +242,7 @@ class TokenType(Enum):
     bearer = "Bearer"
 
 
-class Role(Enum):
+class Role1(Enum):
     """
     The caller's client role in the workspace, carried on the token as the role claim.
     """
@@ -255,7 +283,7 @@ class AppSurfaceSession(BaseModel):
     """
     The app's declared surface.scopes, narrowed to the pre-consentable set.
     """
-    role: Role | None = None
+    role: Role1 | None = None
     """
     The caller's client role in the workspace, carried on the token as the role claim.
     """
@@ -313,6 +341,13 @@ class AppRun(BaseModel):
     dry_run: bool | None = None
     trigger: dict[str, Any] | None = None
     decision: dict[str, Any] | None = None
+    """
+    Null while undecided, or when withheld (`decision_withheld`).
+    """
+    decision_withheld: bool | None = None
+    """
+    True when the run names a document the caller cannot read: the decision is composed over all of them, so it is not served.
+    """
     decided_by: dict[str, Any] | None = None
     """
     Actor union — rules / hosted_agent / human / external_agent recorded identically.
@@ -323,6 +358,63 @@ class AppRun(BaseModel):
     completed_at: AwareDatetime | None = None
 
 
+class AppRunDetail(BaseModel):
+    """
+    One app run as `GET /v1/runs/{runId}` returns it: the run's current state, the frozen input package it decided on, and the decision. The trigger and list responses use the shorter `AppRun` shape.
+    """
+
+    id: UUID
+    """
+    The run id.
+    """
+    customer_id: UUID | None = None
+    """
+    The workspace the run belongs to.
+    """
+    app_id: UUID
+    app_slug: str
+    app_version: int
+    """
+    The app version that decided the run.
+    """
+    mode: str
+    status: Status1
+    trigger: dict[str, Any]
+    """
+    What started the run: `type` (manual, api, dp_publication) and the acting `actor`.
+    """
+    idempotency_key: str | None = None
+    dry_run: bool
+    input_package: dict[str, Any] | None = None
+    """
+    The frozen input: bindings with pinned snapshots and materialized records, each value carrying its source location.
+    """
+    decision: dict[str, Any] | None = None
+    """
+    Null while undecided, or when withheld (`decision_withheld`).
+    """
+    decision_withheld: bool | None = None
+    """
+    Present and true when the run names a document the caller cannot read: the decision is composed over all of them, so it is not served.
+    """
+    decided_by: dict[str, Any] | None = None
+    """
+    Actor union — rules / hosted_agent / human / external_agent recorded identically.
+    """
+    thresholds_applied: list[str] | None = None
+    reviews: list[str] | None = None
+    precedents_applied: list[str] | None = None
+    error: str | None = None
+    credit_cost: str | None = None
+    """
+    Credits charged
+    """
+    started_at: AwareDatetime | None = None
+    completed_at: AwareDatetime | None = None
+    created_at: AwareDatetime
+    updated_at: AwareDatetime | None = None
+
+
 class Kind(Enum):
     resolution = "resolution"
     approval = "approval"
@@ -330,7 +422,7 @@ class Kind(Enum):
     judgment = "judgment"
 
 
-class Status2(Enum):
+class Status3(Enum):
     open = "open"
     assigned = "assigned"
     resolved = "resolved"
@@ -347,7 +439,7 @@ class AppReview(BaseModel):
     app_id: UUID | None = None
     run_id: UUID | None = None
     kind: Kind | None = None
-    status: Status2 | None = None
+    status: Status3 | None = None
     question: str | None = None
     context: dict[str, Any] | None = None
     input_contract: dict[str, Any] | None = None
@@ -403,7 +495,7 @@ class AppRequirementSlot(BaseModel):
     """
 
 
-class Status3(Enum):
+class Status4(Enum):
     pending_verification = "pending_verification"
     active = "active"
     paused = "paused"
@@ -420,7 +512,7 @@ class AppSubscription(BaseModel):
     event_type: str | None = None
     match: dict[str, Any] | None = None
     endpoint_url: str | None = None
-    status: Status3 | None = None
+    status: Status4 | None = None
     failure_count: int | None = None
     last_delivery_at: AwareDatetime | None = None
     verified_at: AwareDatetime | None = None
@@ -440,7 +532,7 @@ class AppInstallSlotBinding(BaseModel):
     bound_at: AwareDatetime | None = None
 
 
-class Status4(Enum):
+class Status5(Enum):
     """
     The status every row of the install carries, or null when it subscribes to nothing.
     """
@@ -457,7 +549,7 @@ class AppInstallSubscriptionsState(BaseModel):
     What an install/approve/verify/rotate call reports about the install's subscription rows as a whole.
     """
 
-    status: Status4 | None = None
+    status: Status5 | None = None
     """
     The status every row of the install carries, or null when it subscribes to nothing.
     """
@@ -626,7 +718,7 @@ class Grain(Enum):
     product = "product"
 
 
-class Status5(Enum):
+class Status6(Enum):
     available = "available"
     claimed = "claimed"
     submitted = "submitted"
@@ -765,7 +857,7 @@ class AgentTaskSubmit(BaseModel):
     summary: str | None = Field(None, max_length=4000)
 
 
-class Status6(Enum):
+class Status7(Enum):
     available = "available"
     claimed = "claimed"
     submitted = "submitted"
@@ -780,7 +872,7 @@ class DecisionTaskMetadata(BaseModel):
     customer_id: UUID
     run_id: UUID
     app_id: UUID
-    status: Status6
+    status: Status7
     execution_epoch: int = Field(..., ge=0)
     input_package_ref: str | None = None
     """
@@ -805,7 +897,7 @@ class DecisionTaskMetadata(BaseModel):
 
 class PackageKind(Enum):
     """
-    `records` for a frozen input package; `mining_round` when the task stands for a mining round driven from outside, whose package is one record carrying the prompts the hosted model would have seen (record_count 1).
+    `records` for a frozen input package; `mining_round` when the task stands for a mining round driven from outside, whose package is one record carrying the instructions the hosted reader would have seen (record_count 1).
     """
 
     records = "records"
@@ -915,7 +1007,7 @@ class Trust(Enum):
     verified = "verified"
 
 
-class Status7(Enum):
+class Status8(Enum):
     candidate = "candidate"
     active = "active"
     retired = "retired"
@@ -923,7 +1015,7 @@ class Status7(Enum):
 
 class Ladder(Enum):
     """
-    Rung that produced the plan: memo, name retrieval, corpus mining, LLM synthesis.
+    Rung that produced the plan: memo, name retrieval, corpus mining, assisted synthesis.
     """
 
     l0 = "L0"
@@ -1044,7 +1136,7 @@ class StructuredRow(RootModel[dict[str, Any]]):
     root: dict[str, Any]
 
 
-class Status8(Enum):
+class Status9(Enum):
     pending = "pending"
     running = "running"
     step_extract = "step_extract"
@@ -1066,7 +1158,7 @@ class Error(BaseModel):
 
 class RunResponse(BaseModel):
     run_id: UUID | None = None
-    status: Status8 | None = None
+    status: Status9 | None = None
     config_id: str | None = None
     batch_id: str | None = None
     created_at: AwareDatetime | None = None
@@ -1262,7 +1354,7 @@ class DeletedResponse(BaseModel):
     id: UUID = Field(..., examples=["a1b2c3d4-e5f6-7890-abcd-ef1234567890"])
 
 
-class Status9(Enum):
+class Status10(Enum):
     complete = "complete"
 
 
@@ -1307,17 +1399,17 @@ class Links(BaseModel):
     dashboard: AnyUrl | None = None
 
 
-class Status10(Enum):
+class Status11(Enum):
     processing = "processing"
 
 
-class Status11(Enum):
+class Status12(Enum):
     queued = "queued"
 
 
 class Job(BaseModel):
     id: UUID = Field(..., examples=["a1b2c3d4-e5f6-7890-abcd-ef1234567890"])
-    status: Status11 = Field(..., examples=["completed"])
+    status: Status12 = Field(..., examples=["completed"])
     poll_url: str = Field(..., examples=["/v1/jobs/abc-123"])
     """
     URL to poll for job progress.
@@ -1341,7 +1433,7 @@ class Links1(BaseModel):
 
 class ExtractAsyncResponse(BaseModel):
     request_id: UUID = Field(..., examples=["req_x7y8z9a0b1c2d3e4"])
-    status: Status10 = Field(..., examples=["completed"])
+    status: Status11 = Field(..., examples=["completed"])
     job: Job
     document: Document
     links: Links1 | None = None
@@ -1361,7 +1453,7 @@ class ExtractDocumentSummary(BaseModel):
 
 class TextSource(Enum):
     """
-    Which converter produced the document's markdown. Present only when recorded. `vision_fallback` = OCR failed and Claude transcribed the file.
+    Which converter produced the document's markdown. Present only when recorded. `vision_fallback` = OCR failed and Talonic read the file from its page images.
 
     """
 
@@ -1370,7 +1462,7 @@ class TextSource(Enum):
     vision_fallback = "vision_fallback"
 
 
-class Status12(Enum):
+class Status13(Enum):
     pending = "pending"
     processing = "processing"
     completed = "completed"
@@ -1453,7 +1545,7 @@ class DocumentResponse(BaseModel):
     language_detected: str | None = Field(None, examples=["en"])
     text_source: TextSource | None = Field(None, examples=["ocr"])
     """
-    Which converter produced the document's markdown. Present only when recorded. `vision_fallback` = OCR failed and Claude transcribed the file.
+    Which converter produced the document's markdown. Present only when recorded. `vision_fallback` = OCR failed and Talonic read the file from its page images.
 
     """
     text_degraded: bool | None = Field(None, examples=[False])
@@ -1467,7 +1559,7 @@ class DocumentResponse(BaseModel):
     """
     Why the verbatim guard flagged the text. Present only when `text_degraded` is true.
     """
-    status: Status12 = Field(..., examples=["completed"])
+    status: Status13 = Field(..., examples=["completed"])
     error: str | None = Field(None, examples=["Extraction failed"])
     """
     Human-readable failure message. Present ONLY when status is `error`; omitted otherwise.
@@ -1512,7 +1604,7 @@ class DocumentResponse(BaseModel):
     links: Links2 | None = None
 
 
-class Status13(Enum):
+class Status14(Enum):
     complete = "complete"
     failed = "failed"
     processing = "processing"
@@ -1525,7 +1617,7 @@ class Links3(BaseModel):
 
 class ExtractionListItem(BaseModel):
     id: UUID | None = Field(None, examples=["a1b2c3d4-e5f6-7890-abcd-ef1234567890"])
-    status: Status13 | None = Field(None, examples=["completed"])
+    status: Status14 | None = Field(None, examples=["completed"])
     document_id: UUID | None = Field(None, examples=["f0e1d2c3-b4a5-9687-8765-432109876543"])
     document_filename: str | None = Field(None, examples=["invoice-042.pdf"])
     confidence_overall: float | None = None
@@ -1560,7 +1652,7 @@ class Links4(BaseModel):
 
 class ExtractionResponse(BaseModel):
     id: UUID = Field(..., examples=["a1b2c3d4-e5f6-7890-abcd-ef1234567890"])
-    status: Status13 = Field(..., examples=["completed"])
+    status: Status14 = Field(..., examples=["completed"])
     document: Document1
     data: dict[str, Any]
     """
@@ -1976,7 +2068,7 @@ class SchemaUpdateRequest(BaseModel):
     """
 
 
-class Status15(Enum):
+class Status16(Enum):
     pending = "pending"
     queued = "queued"
     processing = "processing"
@@ -2002,7 +2094,7 @@ class GridStats(BaseModel):
 
 class CurrentPhase(Enum):
     """
-    Current pipeline phase.
+    Current processing step.
     """
 
     phase_1_resolve = "phase_1_resolve"
@@ -2036,7 +2128,7 @@ class Links7(BaseModel):
 class JobResponse(BaseModel):
     id: UUID = Field(..., examples=["a1b2c3d4-e5f6-7890-abcd-ef1234567890"])
     name: str | None = Field(None, examples=["Q1 Invoice Processing"])
-    status: Status15 = Field(..., examples=["completed"])
+    status: Status16 = Field(..., examples=["completed"])
     progress: int | None = Field(None, examples=[45])
     """
     Percentage complete (0–100). Only present while `processing`.
@@ -2057,7 +2149,7 @@ class JobResponse(BaseModel):
     """
     current_phase: CurrentPhase | None = None
     """
-    Current pipeline phase.
+    Current processing step.
     """
     error: Error1 | None = None
     """
@@ -2069,7 +2161,7 @@ class JobResponse(BaseModel):
     links: Links7 | None = None
 
 
-class Status16(Enum):
+class Status17(Enum):
     active = "active"
     syncing = "syncing"
     error = "error"
@@ -2089,7 +2181,7 @@ class SourceResponse(BaseModel):
     id: UUID = Field(..., examples=["a1b2c3d4-e5f6-7890-abcd-ef1234567890"])
     name: str = Field(..., examples=["Invoices Ingest"])
     type: str = Field(..., examples=["api"])
-    status: Status16 = Field(..., examples=["completed"])
+    status: Status17 = Field(..., examples=["completed"])
     document_count: int | None = Field(None, examples=[42])
     default_schema: DefaultSchema | None = None
     endpoint: str | None = Field(None, examples=["/v1/sources/abc-123/documents"])
@@ -2119,7 +2211,7 @@ class SourceUpdateRequest(BaseModel):
     """
 
 
-class Status17(Enum):
+class Status18(Enum):
     """
     `queued` if the document was accepted, `duplicate` if a matching file already exists.
     """
@@ -2146,7 +2238,7 @@ class IngestDocumentResponse(BaseModel):
     """
     The uploaded file's own size in bytes — present on both the `queued` and `duplicate` branches.
     """
-    status: Status17 | None = Field(None, examples=["completed"])
+    status: Status18 | None = Field(None, examples=["completed"])
     """
     `queued` if the document was accepted, `duplicate` if a matching file already exists.
     """
@@ -2171,7 +2263,7 @@ class Links10(BaseModel):
 class SourceDocumentItem(BaseModel):
     id: UUID | None = Field(None, examples=["a1b2c3d4-e5f6-7890-abcd-ef1234567890"])
     filename: str | None = Field(None, examples=["invoice-042.pdf"])
-    status: Status12 | None = Field(None, examples=["completed"])
+    status: Status13 | None = Field(None, examples=["completed"])
     size_bytes: int | None = None
     type_detected: str | None = None
     created_at: AwareDatetime | None = Field(None, examples=["2026-04-25T14:30:00.000Z"])
@@ -2195,7 +2287,7 @@ class JobCreateRequest(BaseModel):
     """
 
 
-class Status19(Enum):
+class Status20(Enum):
     """
     The job always starts in `pending` state.
     """
@@ -2213,7 +2305,7 @@ class JobCreateResponse(BaseModel):
     """
     The newly created job's UUID.
     """
-    status: Status19 = Field(..., examples=["completed"])
+    status: Status20 = Field(..., examples=["completed"])
     """
     The job always starts in `pending` state.
     """
@@ -2254,7 +2346,7 @@ class Datum1(BaseModel):
     """
     validation_flags: list[dict[str, Any]] | None = None
     """
-    Validation flags raised during Phase 4.
+    Validation flags raised during validation.
     """
 
 
@@ -2484,7 +2576,7 @@ class MatchingConfigUpdateRequest(BaseModel):
     target_value: dict[str, Any] | None = None
 
 
-class Status20(Enum):
+class Status21(Enum):
     queued = "queued"
     running = "running"
     completed = "completed"
@@ -2500,7 +2592,7 @@ class Links15(BaseModel):
 class MatchingRunResponse(BaseModel):
     id: UUID = Field(..., examples=["a1b2c3d4-e5f6-7890-abcd-ef1234567890"])
     matching_config_id: UUID = Field(..., examples=["a1b2c3d4-e5f6-7890-abcd-ef1234567890"])
-    status: Status20 = Field(..., examples=["completed"])
+    status: Status21 = Field(..., examples=["completed"])
     triggered_by: str | None = Field(None, examples=["manual"])
     rows_processed: int | None = None
     rows_matched: int | None = None
@@ -2512,7 +2604,7 @@ class MatchingRunResponse(BaseModel):
     links: Links15 | None = None
 
 
-class Status21(Enum):
+class Status22(Enum):
     """
     Per-result match status — `matched` (best candidate at or above the accept threshold), `review` (between the review and accept thresholds), `no_match` (no candidate cleared the review threshold).
     """
@@ -2530,7 +2622,7 @@ class MatchResultItem(BaseModel):
         None, examples=["a1b2c3d4-e5f6-7890-abcd-ef1234567890"]
     )
     confidence: float | None = Field(None, ge=0.0, le=1.0)
-    status: Status21 | None = Field(None, examples=["matched"])
+    status: Status22 | None = Field(None, examples=["matched"])
     """
     Per-result match status — `matched` (best candidate at or above the accept threshold), `review` (between the review and accept thresholds), `no_match` (no candidate cleared the review threshold).
     """
@@ -2726,7 +2818,7 @@ class Grain1(Enum):
     data_product = "data_product"
 
 
-class Status22(Enum):
+class Status23(Enum):
     """
     `skipped` = the submitting POST /v1/run request's `dispatch` / `bindings` controls suppressed this node (no events; terminal, not re-dispatchable).
     """
@@ -2745,7 +2837,7 @@ class DispatchTriggerResult(BaseModel):
     """
     What one deliverable is — set by the node, not by the caller.
     """
-    status: Status22
+    status: Status23
     """
     `skipped` = the submitting POST /v1/run request's `dispatch` / `bindings` controls suppressed this node (no events; terminal, not re-dispatchable).
     """
@@ -2860,7 +2952,7 @@ class Dispatch(BaseModel):
     """
     Set on a re-dispatch — the dispatch whose frozen selection this one inherited.
     """
-    status: Status22
+    status: Status23
     """
     `skipped` = the submitting POST /v1/run request's `dispatch` / `bindings` controls suppressed this node (no events; terminal, not re-dispatchable).
     """
@@ -3064,7 +3156,7 @@ class UpdateBindingRequest(BaseModel):
     is_active: bool | None = None
 
 
-class Status24(Enum):
+class Status25(Enum):
     in_flight = "in_flight"
     succeeded = "succeeded"
     failed = "failed"
@@ -3087,7 +3179,7 @@ class DeliveryItem(BaseModel):
     """
     SHA-256-derived key passed on the wire. Stable within an attempt.
     """
-    status: Status24 = Field(..., examples=["completed"])
+    status: Status25 = Field(..., examples=["completed"])
     attempt: int = Field(..., ge=1)
     http_status: int | None = None
     error_code: str | None = None
@@ -3940,7 +4032,7 @@ class BenchmarkResultItem(BaseModel):
     created_at: AwareDatetime | None = Field(None, examples=["2026-04-25T14:30:00.000Z"])
 
 
-class Status25(Enum):
+class Status26(Enum):
     accumulating = "accumulating"
     submitted = "submitted"
     in_progress = "in_progress"
@@ -3960,7 +4052,7 @@ class Links21(Links10):
 
 class BatchResponse(BaseModel):
     id: UUID = Field(..., examples=["a1b2c3d4-e5f6-7890-abcd-ef1234567890"])
-    status: Status25 = Field(..., examples=["completed"])
+    status: Status26 = Field(..., examples=["completed"])
     provider: Provider = Field(..., examples=["anthropic"])
     item_count: int
     succeeded_count: int
@@ -4394,7 +4486,7 @@ class Cadence(BaseModel):
     """
 
 
-class Status26(Enum):
+class Status27(Enum):
     capturing = "capturing"
     ready = "ready"
     failed = "failed"
@@ -4402,14 +4494,14 @@ class Status26(Enum):
 
 class LatestSnapshot(BaseModel):
     id: UUID | None = None
-    status: Status26 | None = None
+    status: Status27 | None = None
     capture_mode: str | None = None
     captured_at: AwareDatetime | None = None
     completed_at: AwareDatetime | None = None
     error: str | None = None
 
 
-class Status27(Enum):
+class Status28(Enum):
     """
     `complete` = the capture finished and these counts are final. `partial` = the capture is unfinished, so the counts are a FLOOR — an all-zero partial delta means "not counted yet", never "nothing changed".
 
@@ -4422,7 +4514,7 @@ class Status27(Enum):
 class DbSnapshotTimelinePoint(BaseModel):
     snapshot_id: UUID | None = None
     captured_at: AwareDatetime | None = None
-    status: Status26 | None = None
+    status: Status27 | None = None
     rows_changed: int | None = None
     """
     Added + modified + removed for the delta ending here; null on the first capture.
@@ -4447,7 +4539,7 @@ class DbSnapshotDeltaTotals(BaseModel):
     drift: bool | None = None
 
 
-class Status29(Enum):
+class Status30(Enum):
     """
     Whether the counts below are final or still a floor.
     """
@@ -4464,7 +4556,7 @@ class FromSnapshot(BaseModel):
 class ToSnapshot(BaseModel):
     id: UUID | None = None
     captured_at: AwareDatetime | None = None
-    status: Status26 | None = None
+    status: Status27 | None = None
 
 
 class ColumnProfileItem(BaseModel):
@@ -4599,11 +4691,11 @@ class Totals(BaseModel):
     output_tokens: int
     cache_read_tokens: int
     """
-    Tokens served from the provider's prompt cache.
+    Tokens served from cache.
     """
     cache_creation_tokens: int
     """
-    Tokens written to the provider's prompt cache (Anthropic only; 0 for other providers).
+    Tokens written to cache (0 where caching is not available).
     """
     calls: int
 
@@ -4621,11 +4713,11 @@ class BreakdownItem(BaseModel):
     output_tokens: int
     cache_read_tokens: int
     """
-    Tokens served from the provider's prompt cache.
+    Tokens served from cache.
     """
     cache_creation_tokens: int
     """
-    Tokens written to the provider's prompt cache (Anthropic only; 0 for other providers).
+    Tokens written to cache (0 where caching is not available).
     """
     calls: int
 
@@ -4661,11 +4753,11 @@ class Totals1(BaseModel):
     output_tokens: int
     cache_read_tokens: int
     """
-    Tokens served from the provider's prompt cache.
+    Tokens served from cache.
     """
     cache_creation_tokens: int
     """
-    Tokens written to the provider's prompt cache (Anthropic only; 0 for other providers).
+    Tokens written to cache (0 where caching is not available).
     """
     cost_estimate_usd: float | None = None
     """
@@ -4685,11 +4777,11 @@ class Entry(BaseModel):
     output_tokens: int
     cache_read_tokens: int | None
     """
-    Tokens served from the provider's prompt cache.
+    Tokens served from cache.
     """
     cache_creation_tokens: int
     """
-    Tokens written to the provider's prompt cache (Anthropic only; 0 for other providers).
+    Tokens written to cache (0 where caching is not available).
     """
     cost_estimate_usd: float | None = None
     """
@@ -4955,7 +5047,7 @@ class ResultsAuditVersion(BaseModel):
     created_at: AwareDatetime | None
 
 
-class Status31(Enum):
+class Status32(Enum):
     """
     Folded from ~10 internal pipeline_documents states. Deliberately keeps partial (unlike GET /v1/run/{id}'s documents[].status, which folds partial into completed).
     """
@@ -4990,7 +5082,7 @@ class ResultsRecord(BaseModel):
     """
     The row's record identity — the pipeline_document id on the main set, the product record id on the composed set.
     """
-    status: Status31
+    status: Status32
     """
     Folded from ~10 internal pipeline_documents states. Deliberately keeps partial (unlike GET /v1/run/{id}'s documents[].status, which folds partial into completed).
     """
@@ -5075,7 +5167,7 @@ class PipelineResultsResponse(BaseModel):
     links: Links35
 
 
-class Status32(Enum):
+class Status33(Enum):
     """
     The folded public run status (same vocabulary as GET /v1/run/{id}) — settles even for an append pipeline that never settles at the pipeline level.
     """
@@ -5110,7 +5202,7 @@ class RunResultsResponse(BaseModel):
     Null while the run has no compiled pipeline yet.
     """
     spec_id: UUID
-    status: Status32
+    status: Status33
     """
     The folded public run status (same vocabulary as GET /v1/run/{id}) — settles even for an append pipeline that never settles at the pipeline level.
     """
@@ -5151,7 +5243,7 @@ class ResultsBadRequestError(BaseModel):
     message: str
 
 
-class Status33(Enum):
+class Status34(Enum):
     pending = "pending"
     running = "running"
     completed = "completed"
@@ -5165,7 +5257,7 @@ class Links37(Links20):
 class ResolutionResponse(BaseModel):
     id: UUID = Field(..., examples=["a1b2c3d4-e5f6-7890-abcd-ef1234567890"])
     source_run_id: UUID | None = Field(None, examples=["f2a3b4c5-d6e7-8901-fabc-012345678901"])
-    status: Status33 = Field(..., examples=["completed"])
+    status: Status34 = Field(..., examples=["completed"])
     documents_processed: int | None = None
     created_at: AwareDatetime = Field(..., examples=["2026-04-25T14:30:00.000Z"])
     completed_at: AwareDatetime | None = Field(None, examples=["2026-04-25T14:30:00.000Z"])
@@ -5204,7 +5296,7 @@ class SchemaGraphClassResponse(BaseModel):
     links: Links38
 
 
-class Status34(Enum):
+class Status35(Enum):
     pending = "pending"
     approved = "approved"
     rejected = "rejected"
@@ -5215,13 +5307,18 @@ class SchemaGraphDiffResponse(BaseModel):
     class_id: UUID = Field(..., examples=["a7b8c9d0-e1f2-3456-abcd-567890123456"])
     from_version: int | None = None
     to_version: int | None = None
-    status: Status34 = Field(..., examples=["completed"])
+    status: Status35 = Field(..., examples=["completed"])
     changes: list[dict[str, Any]] | None = None
     """
     List of field additions, removals, and modifications.
     """
     created_at: AwareDatetime = Field(..., examples=["2026-04-25T14:30:00.000Z"])
     decided_at: AwareDatetime | None = Field(None, examples=["2026-04-25T14:30:00.000Z"])
+    reviewed_by: str | None = None
+    """
+    Who decided (`user:<id>`), `system` for an automatic decision.
+    """
+    reviewed_at: AwareDatetime | None = None
 
 
 class StructuringCheckResponse(BaseModel):
@@ -5292,7 +5389,7 @@ class ValidationRunResponse(BaseModel):
     id: UUID = Field(..., examples=["a1b2c3d4-e5f6-7890-abcd-ef1234567890"])
     golden_sample_id: UUID | None = Field(None, examples=["e5f6a7b8-c9d0-1234-efab-345678901234"])
     schema_id: UUID | None = Field(None, examples=["b2c3d4e5-f6a7-8901-bcde-f12345678901"])
-    status: Status33 = Field(..., examples=["completed"])
+    status: Status34 = Field(..., examples=["completed"])
     accuracy_overall: float | None = None
     documents_processed: int | None = None
     created_at: AwareDatetime = Field(..., examples=["2026-04-25T14:30:00.000Z"])
@@ -5305,7 +5402,7 @@ class Pagination2(BaseModel):
     has_more: bool | None = None
 
 
-class Status36(Enum):
+class Status37(Enum):
     draft = "draft"
     ready = "ready"
     published = "published"
@@ -5318,7 +5415,7 @@ class DataProduct(BaseModel):
     description: str | None = None
     schema_id: UUID | None = None
     run_id: UUID | None = None
-    status: Status36 | None = None
+    status: Status37 | None = None
     created_at: AwareDatetime | None = None
     updated_at: AwareDatetime | None = None
 
@@ -5377,7 +5474,7 @@ class NodeType(Enum):
     assembly = "assembly"
 
 
-class Status37(Enum):
+class Status38(Enum):
     queued = "queued"
     running = "running"
     completed = "completed"
@@ -5387,12 +5484,12 @@ class Status37(Enum):
 
 class NodeRun(BaseModel):
     """
-    A standalone run of one One Engine phase over a record set.
+    A standalone run of one Spec run step over a record set.
     """
 
     id: UUID | None = None
     node_type: NodeType | None = None
-    status: Status37 | None = None
+    status: Status38 | None = None
     record_set_id: UUID | None = None
     product_record_set_id: UUID | None = None
     total: int | None = None
@@ -5439,7 +5536,7 @@ class RecordSet(BaseModel):
     links: Links41 | None = None
 
 
-class Status38(Enum):
+class Status39(Enum):
     """
     The reading of the framework's requirements. `waiting`: the reading waits for the workspace's own agent (decider `external`). A `processing` row older than the staleness limit reads `error`.
     """
@@ -5465,7 +5562,7 @@ class RulesStatus(Enum):
 
 class ComplianceFramework(BaseModel):
     document_id: UUID | None = None
-    status: Status38 | None = None
+    status: Status39 | None = None
     """
     The reading of the framework's requirements. `waiting`: the reading waits for the workspace's own agent (decider `external`). A `processing` row older than the staleness limit reads `error`.
     """
@@ -5622,7 +5719,7 @@ class ComplianceAssemblyGroup(BaseModel):
     """
 
 
-class Status39(Enum):
+class Status40(Enum):
     """
     `waiting`: offered to the workspace's external agent, not yet answered. A `processing` evaluation older than the staleness limit reads `error`.
     """
@@ -5643,7 +5740,7 @@ class ComplianceEvaluation(BaseModel):
     """
     The evaluated document set; null for one document.
     """
-    status: Status39 | None = None
+    status: Status40 | None = None
     """
     `waiting`: offered to the workspace's external agent, not yet answered. A `processing` evaluation older than the staleness limit reads `error`.
     """
@@ -5806,7 +5903,7 @@ class Kind11(Enum):
     discrepancy = "discrepancy"
 
 
-class Status40(Enum):
+class Status41(Enum):
     """
     `claimed` only while the lease runs; an expired claim reads `available`.
     """
@@ -5822,7 +5919,7 @@ class ComplianceTask(BaseModel):
     kind: Kind11 | None = None
     evaluation_id: UUID | None = None
     framework_document_id: UUID | None = None
-    status: Status40 | None = None
+    status: Status41 | None = None
     """
     `claimed` only while the lease runs; an expired claim reads `available`.
     """
@@ -5863,7 +5960,7 @@ class ComplianceClaimedTask(BaseModel):
     how_to_answer: str | None = None
 
 
-class Status41(Enum):
+class Status42(Enum):
     """
     `waiting`: offered to the workspace's own agent. A `processing` run older than the staleness limit reads `error`.
     """
@@ -5887,7 +5984,7 @@ class Document6(BaseModel):
 
 class ComplianceDiscrepancyRun(BaseModel):
     id: UUID | None = None
-    status: Status41 | None = None
+    status: Status42 | None = None
     """
     `waiting`: offered to the workspace's own agent. A `processing` run older than the staleness limit reads `error`.
     """
@@ -6021,7 +6118,7 @@ class ContractsObligation(BaseModel):
     """
 
 
-class Role1(Enum):
+class Role2(Enum):
     master = "master"
     amendment = "amendment"
     renewal = "renewal"
@@ -6041,7 +6138,7 @@ class ContractsDocumentTerms(BaseModel):
     Everything read from one document.
     """
 
-    role: Role1 | None = None
+    role: Role2 | None = None
     role_source: RoleSource | None = None
     contract_number: ContractsExtractedTerm | None = None
     fields: dict[str, ContractsExtractedTerm] | None = None
@@ -6064,7 +6161,7 @@ class KeySource(Enum):
     rule = "rule"
 
 
-class Status42(Enum):
+class Status43(Enum):
     """
     As of `computed_on`.
     """
@@ -6090,7 +6187,7 @@ class ContractsContract(BaseModel):
     """
     title: str | None = None
     counterparty: str | None = None
-    status: Status42 | None = None
+    status: Status43 | None = None
     """
     As of `computed_on`.
     """
@@ -6175,7 +6272,7 @@ class ContractsLinkSummary(BaseModel):
     money_found: MoneyFound | None = None
 
 
-class Status43(Enum):
+class Status44(Enum):
     draft = "draft"
     active = "active"
     expired = "expired"
@@ -6228,7 +6325,7 @@ class ContractsListItem(BaseModel):
     """
     title: str | None = None
     counterparty: str | None = None
-    status: Status43 | None = None
+    status: Status44 | None = None
     effective_date: date_aliased | None = None
     expiry_date: date_aliased | None = None
     notice_deadline: date_aliased | None = None
@@ -6278,7 +6375,7 @@ class ContractsIssueGroup(BaseModel):
     contract_id: UUID | None = None
     contract_key: str | None = None
     title: str | None = None
-    status: Status43 | None = None
+    status: Status44 | None = None
     issues: list[Issue] | None = None
 
 
@@ -6386,7 +6483,7 @@ class ContractsQueueResult(BaseModel):
     skipped: int | None = None
 
 
-class Status45(Enum):
+class Status46(Enum):
     pending = "pending"
     running = "running"
     done = "done"
@@ -6398,7 +6495,7 @@ class Import(BaseModel):
     The document's queue entry, or null when it was never queued.
     """
 
-    status: Status45 | None = None
+    status: Status46 | None = None
     error: str | None = None
 
 
@@ -6543,7 +6640,7 @@ class ContractsDocumentRow(BaseModel):
     """
     document_id: UUID | None = None
     filename: str | None = None
-    role: Role1 | None = None
+    role: Role2 | None = None
     excluded: bool | None = None
     key_override: str | None = None
     """
@@ -6777,7 +6874,7 @@ class Source5(Enum):
     import_ = "import"
 
 
-class Status46(Enum):
+class Status47(Enum):
     active = "active"
     merged = "merged"
 
@@ -6812,7 +6909,7 @@ class PartiesParty(BaseModel):
     """
     Where the party came from first.
     """
-    status: Status46 | None = None
+    status: Status47 | None = None
     merged_into: UUID | None = None
     created_by: str | None = None
     updated_by: str | None = None
@@ -7164,12 +7261,12 @@ class Row(BaseModel):
     """
 
 
-class Role3(PartiesRole):
+class Role4(PartiesRole):
     party: PartiesParty | None = None
 
 
 class Read(BaseModel):
-    status: Status45 | None = None
+    status: Status46 | None = None
     read_at: AwareDatetime | None = None
     error: str | None = None
     notes: list[str] | None = None
@@ -7190,7 +7287,7 @@ class CostUnit(BaseModel):
 class PartiesRowView(BaseModel):
     row: Row | None = None
     on: date_aliased | None = None
-    roles: list[Role3] | None = None
+    roles: list[Role4] | None = None
     view: PartiesContractView | None = None
     issues: list[PartiesIssue] | None = None
     read: Read | None = None
@@ -7240,10 +7337,10 @@ class Row1(BaseModel):
     row_id: str | None = None
     label: str | None = None
     document_ids: list[UUID] | None = None
-    read: Status45 | None = None
+    read: Status46 | None = None
 
 
-class Other(Role3):
+class Other(Role4):
     pass
 
 
@@ -7453,14 +7550,14 @@ class DocGenProposalSummary(BaseModel):
     """
 
 
-class Status48(Enum):
+class Status49(Enum):
     running = "running"
     done = "done"
     failed = "failed"
 
 
 class DocGenProposalState(BaseModel):
-    status: Status48 | None = None
+    status: Status49 | None = None
     run_id: str | None = Field(None, alias="runId")
     """
     Identifies one run; absent on proposals stored before runs had an identity.
@@ -7650,7 +7747,7 @@ class StartedItem(BaseModel):
     id: UUID | None = None
     name: str | None = None
     run_id: str | None = None
-    status: Status48 | None = None
+    status: Status49 | None = None
 
 
 class DocGenProposeManyResult(BaseModel):
@@ -7707,7 +7804,7 @@ class Proposals(BaseModel):
     never_proposed: int | None = None
 
 
-class Status50(Enum):
+class Status51(Enum):
     running = "running"
     completed = "completed"
     failed = "failed"
@@ -7716,7 +7813,7 @@ class Status50(Enum):
 class Last(BaseModel):
     id: UUID | None = None
     created_at: AwareDatetime | None = None
-    status: Status50 | None = None
+    status: Status51 | None = None
     templates: list[str] | None = None
     documents: int | None = None
 
@@ -7759,7 +7856,7 @@ class Provenance1(BaseModel):
     document_name: str | None = Field(None, alias="documentName")
 
 
-class Status51(Enum):
+class Status52(Enum):
     matched = "matched"
     no_match = "no_match"
     ambiguous = "ambiguous"
@@ -7770,7 +7867,7 @@ class Reference1(BaseModel):
     The matched reference row; always `null` on this route.
     """
 
-    status: Status51 | None = None
+    status: Status52 | None = None
     key: str | None = None
     values: dict[str, str] | None = None
 
@@ -8013,7 +8110,7 @@ class DocGenGeneratedFile(BaseModel):
     """
 
 
-class Status52(Enum):
+class Status53(Enum):
     pending = "pending"
     ready = "ready"
     failed = "failed"
@@ -8027,7 +8124,7 @@ class DocGenJobDocument(BaseModel):
     record_label: str | None = Field(None, alias="recordLabel")
     values: dict[str, DocGenFieldValue] | None = None
     events: list[DocGenAuditEvent] | None = None
-    status: Status52 | None = None
+    status: Status53 | None = None
     files: list[DocGenGeneratedFile] | None = None
     """
     Empty once the batch's files have expired.
@@ -8045,7 +8142,7 @@ class DocGenJob(BaseModel):
     template_names: list[str] | None = Field(None, alias="templateNames")
     created_at: AwareDatetime | None = Field(None, alias="createdAt")
     by: str | None = None
-    status: Status50 | None = None
+    status: Status51 | None = None
     error: str | None = None
     saved_to_workspace: bool | None = Field(None, alias="savedToWorkspace")
     pdf_available: bool | None = Field(None, alias="pdfAvailable")
@@ -8074,7 +8171,7 @@ class DocGenJobSummary(BaseModel):
     template_names: list[str] | None = Field(None, alias="templateNames")
     created_at: AwareDatetime | None = Field(None, alias="createdAt")
     by: str | None = None
-    status: Status50 | None = None
+    status: Status51 | None = None
     error: str | None = None
     saved_to_workspace: bool | None = Field(None, alias="savedToWorkspace")
     pdf_available: bool | None = Field(None, alias="pdfAvailable")
@@ -8177,7 +8274,7 @@ class Id(Enum):
     weight_plausible = "weight-plausible"
 
 
-class Status55(Enum):
+class Status56(Enum):
     pass_ = "pass"
     fail = "fail"
     na = "na"
@@ -8186,7 +8283,7 @@ class Status55(Enum):
 class CustomsDeclarationCheck(BaseModel):
     id: Id | None = None
     title: str | None = None
-    status: Status55 | None = None
+    status: Status56 | None = None
     message: str | None = None
     """
     Set when the check failed.
@@ -8493,7 +8590,31 @@ class ChartToDataDiagramView(BaseModel):
     lanes: list[Lane] | None = None
 
 
-class Status56(Enum):
+class Currency(Enum):
+    usd = "USD"
+
+
+class ChartToDataReadChartsPreview(BaseModel):
+    documents: int = Field(..., ge=0)
+    """
+    The selected documents that would be queued.
+    """
+    charts: int = Field(..., ge=0)
+    """
+    The scanned charts they would read; null while one of them is not scanned yet.
+    """
+    calls_max: int = Field(..., ge=0)
+    """
+    The paid calls those charts make at most (scanned documents only).
+    """
+    cost_max_usd: float = Field(..., ge=0.0)
+    """
+    calls_max at the highest price one call may cost
+    """
+    currency: Currency
+
+
+class Status57(Enum):
     """
     The state of the file's scan.
     """
@@ -8519,7 +8640,7 @@ class Diagram(BaseModel):
 
 class ChartToDataCharts(BaseModel):
     document_id: UUID | None = None
-    status: Status56 | None = None
+    status: Status57 | None = None
     """
     The state of the file's scan.
     """
@@ -8546,7 +8667,7 @@ class ChartToDataQueueRunRequest(BaseModel):
     page_number: int = Field(..., ge=1)
 
 
-class Status57(Enum):
+class Status58(Enum):
     queued = "queued"
     running = "running"
     done = "done"
@@ -8568,7 +8689,7 @@ class ChartToDataRun(BaseModel):
     The inputs version the run uses; null until bound.
     """
     engine_version: str | None = None
-    status: Status57 | None = None
+    status: Status58 | None = None
     attempts: int | None = None
     error_code: str | None = None
     """
@@ -8581,13 +8702,13 @@ class ChartToDataRun(BaseModel):
     finished_at: AwareDatetime | None = None
 
 
-class Status58(Enum):
+class Status59(Enum):
     pass_ = "PASS"
     not_verified = "NOT_VERIFIED"
 
 
 class PrintedTickValidation(BaseModel):
-    status: Status58 | None = None
+    status: Status59 | None = None
     axes: int | None = None
     printed_glyphs: int | None = None
 
@@ -8946,7 +9067,7 @@ class DataLibraryWantedSource(BaseModel):
     """
 
 
-class Status59(Enum):
+class Status60(Enum):
     pending = "pending"
     found = "found"
     failed = "failed"
@@ -8961,7 +9082,7 @@ class DataLibraryDiscoveryState(BaseModel):
     """
     True for a shared price-sheet lookup; false for the workspace's own site lookup.
     """
-    status: Status59 | None = None
+    status: Status60 | None = None
     problem: str | None = None
     """
     Why a lookup failed, for example `no_postcode`, `no_location`, `no_operator`, `gas_operator_unknown`, `no_site`, `no_sheet`, `needs_ocr`, `provisional_only`, `error`.
@@ -9271,6 +9392,7 @@ class Mode5(Enum):
     on_matcher_verdict = "on_matcher_verdict"
     on_matcher_done = "on_matcher_done"
     on_app_verdict = "on_app_verdict"
+    on_billing_verdict = "on_billing_verdict"
 
 
 class Scope4(Enum):
@@ -9374,7 +9496,7 @@ class FieldReviewCorrectionProposal(BaseModel):
     requested_at: AwareDatetime | None = None
 
 
-class Status60(Enum):
+class Status61(Enum):
     progressing = "progressing"
     blocked = "blocked"
     waiting_dependency = "waiting_dependency"
@@ -9408,7 +9530,7 @@ class FieldReviewReopenResult(BaseModel):
     """
 
     field_key: str | None = Field(None, alias="fieldKey")
-    status: Status60 | None = None
+    status: Status61 | None = None
     current_phase_id: str | None = Field(None, alias="currentPhaseId")
     blocked_at_stage_id: str | None = Field(None, alias="blockedAtStageId")
     blocked_by_field: str | None = Field(None, alias="blockedByField")
@@ -9749,7 +9871,7 @@ class PriceBaselineModelBody(BaseModel):
     """
 
 
-class Status61(Enum):
+class Status62(Enum):
     """
     `draft` straight from extraction, `confirmed` once a person has checked it, `excluded` sets no price and is left out of the version chain.
     """
@@ -9772,7 +9894,7 @@ class PriceBaselineModel(BaseModel):
     """
     contract_label: str | None = None
     model: PriceBaselineModelBody | None = None
-    status: Status61 | None = None
+    status: Status62 | None = None
     """
     `draft` straight from extraction, `confirmed` once a person has checked it, `excluded` sets no price and is left out of the version chain.
     """
@@ -9796,7 +9918,7 @@ class PriceBaselineModel(BaseModel):
     updated_at: AwareDatetime | None = None
 
 
-class Status62(Enum):
+class Status63(Enum):
     draft = "draft"
     confirmed = "confirmed"
     excluded = "excluded"
@@ -9806,7 +9928,7 @@ class PriceBaselineModelSummary(BaseModel):
     id: UUID | None = None
     document_id: UUID | None = None
     contract_label: str | None = None
-    status: Status62 | None = None
+    status: Status63 | None = None
     currency: str | None = None
     valid_from: str | None = None
     superseded_by: UUID | None = None
@@ -9944,7 +10066,7 @@ class Period3(BaseModel):
     """
 
 
-class Status63(Enum):
+class Status64(Enum):
     ok = "ok"
     missing_index = "missing_index"
     missing_value = "missing_value"
@@ -9995,7 +10117,7 @@ class PriceBaselineComponentPrice(BaseModel):
     period: Period3 | None = None
     price: float | None = None
     unit: str | None = None
-    status: Status63 | None = None
+    status: Status64 | None = None
     detail: str | None = None
     indices: list[Indice] | None = None
     assumptions: list[PriceBaselineAssumptionUse] | None = None
@@ -10647,7 +10769,7 @@ class Lang(Enum):
     en = "en"
 
 
-class Role4(Enum):
+class Role5(Enum):
     head = "head"
     section = "section"
     label = "label"
@@ -10670,7 +10792,7 @@ class Row2(BaseModel):
     """
     Computed value.
     """
-    role: Role4 | None = None
+    role: Role5 | None = None
     f: str | None = None
     """
     Excel formula without the leading `=`; `v` holds its computed value.
@@ -11034,7 +11156,7 @@ class PriceBaselineEmissions(BaseModel):
 class Document10(BaseModel):
     id: str | None = None
     """
-    Label in the prompt (`D1`, `D2`, ...).
+    Label of the document (`D1`, `D2`, ...).
     """
     filename: str | None = None
 
@@ -11051,7 +11173,7 @@ class BasePeriod1(Period4):
 class Value1(BaseModel):
     item: str | None = None
     """
-    Label of the open value in the prompt (`I1`, ...).
+    Label of the open value (`I1`, ...).
     """
     kind: Kind32 | None = None
     label: str | None = None
@@ -11085,7 +11207,7 @@ class PriceBaselineEnrichReport(BaseModel):
     applied: int | None = None
 
 
-class Status64(Enum):
+class Status65(Enum):
     """
     Absent for library series. `pending` waits on a publisher job; `need` needs a person.
     """
@@ -11100,7 +11222,7 @@ class PriceBaselineSyncResult(BaseModel):
     series: str | None = None
     stored: int | None = None
     error: str | None = None
-    status: Status64 | None = None
+    status: Status65 | None = None
     """
     Absent for library series. `pending` waits on a publisher job; `need` needs a person.
     """
@@ -11474,7 +11596,7 @@ class PriceBaselineAssumptionRecord(PriceBaselineAssumption):
     updated_at: AwareDatetime | None = None
 
 
-class Status65(Enum):
+class Status66(Enum):
     not_captured = "not_captured"
     captured = "captured"
     mapped = "mapped"
@@ -11489,7 +11611,7 @@ class SubmissionRow(BaseModel):
     The first fact's `Cedent` field, else the value a person stated.
     """
     captured_at: AwareDatetime | None = None
-    status: Status65 | None = None
+    status: Status66 | None = None
     tables: int | None = None
     values: int | None = None
     """
@@ -12073,6 +12195,9 @@ class Reason2(Enum):
     already_paid = "already_paid"
     date_check = "date_check"
     policy_rule = "policy_rule"
+    above_order_value = "above_order_value"
+    contract_missing = "contract_missing"
+    conditions_not_met = "conditions_not_met"
 
 
 class ApHold(BaseModel):
@@ -12126,6 +12251,9 @@ class Reason3(Enum):
     already_paid = "already_paid"
     date_check = "date_check"
     policy_rule = "policy_rule"
+    above_order_value = "above_order_value"
+    contract_missing = "contract_missing"
+    conditions_not_met = "conditions_not_met"
 
 
 class ApRisk(BaseModel):
@@ -12160,6 +12288,71 @@ class ApRiskSettings(BaseModel):
     Per hold reason: high, medium or low.
     """
     impact: Impact2 | None = None
+
+
+class Columns1(BaseModel):
+    supplier_id: str | None = None
+    order_number: str | None = None
+    contract_number: str | None = None
+    invoice_number: str | None = None
+    document_type: str | None = None
+    order_value: str | None = None
+    document_date: str | None = None
+    order_conditions: str | None = None
+    """
+    The column holding the observations a purchase order sets.
+    """
+    contract_conditions: str | None = None
+    """
+    The column holding the conditions a contract sets to release payments.
+    """
+    valid_until: str | None = None
+    """
+    The column holding the date to which a document (a policy, a guarantee) is in force.
+    """
+
+
+class ApDossier(BaseModel):
+    schema_id: UUID
+    columns: Columns1
+    order_type: str | None = None
+    contract_value: float | None = None
+    """
+    The order value (ledger currency) from which a contract is expected when the order sets no observations.
+    """
+    contract_type: str | None = None
+    """
+    The document type of a contract, looked for in the file of an order that is expected to have one.
+    """
+
+
+class State7(Enum):
+    none = "none"
+    processing = "processing"
+    ready = "ready"
+
+
+class Spec(BaseModel):
+    schema_id: UUID | None = None
+    name: str | None = None
+    columns: list[str] | None = None
+
+
+class ApDossierOptions(BaseModel):
+    selected: ApDossier | None = None
+    state: State7 | None = None
+    specs: list[Spec] | None = None
+
+
+class ApValueTolerance(BaseModel):
+    value_tolerance_pct: float
+    """
+    The workspace's percent; null when it set none.
+    """
+    default: float
+    """
+    The platform's percent, in force when the workspace set none.
+    """
 
 
 class ApRiskMatrix(BaseModel):
@@ -12222,7 +12415,20 @@ class FxSource(Enum):
     document = "document"
 
 
-class Status66(Enum):
+class ReviewedDocument(BaseModel):
+    document_id: UUID | None = None
+    filename: str | None = None
+
+
+class DocumentsMissingItem(BaseModel):
+    what: str | None = None
+    rule: str | None = None
+    reason: str | None = None
+    source: str | None = None
+    rule_quote: str | None = None
+
+
+class Status67(Enum):
     """
     held: a hold found a problem; evaluating: no hold yet, the contract price check is still running; needs_info: something a definitive call needs is missing; ready: none of these.
     """
@@ -12231,6 +12437,37 @@ class Status66(Enum):
     needs_info = "needs_info"
     evaluating = "evaluating"
     held = "held"
+
+
+class Payment1(Enum):
+    """
+    Whether the bill may be paid: do_not_pay while held (its purchase order's observations or contract conditions unmet among the reasons); pay once ready and its order's checklist is known to be met, or it has none; else pending.
+    """
+
+    pay = "pay"
+    do_not_pay = "do_not_pay"
+    pending = "pending"
+
+
+class Outcome(Enum):
+    """
+    Where the bill goes next: to_payment once it may be paid; adjust_proposal when a point of its order's checklist rests on a document whose validity ended (the payment proposal is adjusted, not the invoice); else manual_review.
+    """
+
+    to_payment = "to_payment"
+    manual_review = "manual_review"
+    adjust_proposal = "adjust_proposal"
+
+
+class Checks(BaseModel):
+    """
+    Its order's checklist points that apply to this bill, by verdict; expired counts those resting on a document whose validity ended. Null: no order, no checklist, or the file is still read.
+    """
+
+    met: int | None = None
+    not_met: int | None = None
+    unclear: int | None = None
+    expired: int | None = None
 
 
 class Provenance2(BaseModel):
@@ -12292,9 +12529,29 @@ class ApBill(BaseModel):
     entity_name: str | None = None
     system: str | None = None
     cost_centre: str | None = None
-    status: Status66 | None = None
+    reviewed_documents: list[ReviewedDocument] | None = None
+    """
+    The documents the reviewers read for this invoice's payment rules.
+    """
+    documents_missing: list[DocumentsMissingItem] | None = None
+    """
+    What the payment rules need that is not among the invoice's documents. Without it there is no final result.
+    """
+    status: Status67 | None = None
     """
     held: a hold found a problem; evaluating: no hold yet, the contract price check is still running; needs_info: something a definitive call needs is missing; ready: none of these.
+    """
+    payment: Payment1 | None = None
+    """
+    Whether the bill may be paid: do_not_pay while held (its purchase order's observations or contract conditions unmet among the reasons); pay once ready and its order's checklist is known to be met, or it has none; else pending.
+    """
+    outcome: Outcome | None = None
+    """
+    Where the bill goes next: to_payment once it may be paid; adjust_proposal when a point of its order's checklist rests on a document whose validity ended (the payment proposal is adjusted, not the invoice); else manual_review.
+    """
+    checks: Checks | None = None
+    """
+    Its order's checklist points that apply to this bill, by verdict; expired counts those resting on a document whose validity ended. Null: no order, no checklist, or the file is still read.
     """
     holds: list[ApHold] | None = None
     notes: list[ApNote] | None = None
@@ -12564,7 +12821,7 @@ class Flag(BaseModel):
     version_id: str | None = None
 
 
-class Status67(Enum):
+class Status68(Enum):
     needs_review = "needs_review"
     confirmed = "confirmed"
     not_finding = "not_finding"
@@ -12590,7 +12847,7 @@ class ContractValue(BaseModel):
 
 class Review(BaseModel):
     id: UUID | None = None
-    status: Status45 | None = None
+    status: Status46 | None = None
     verdict: Verdict4 | None = None
     explanation: str | None = None
     explanation_de: str | None = None
@@ -12607,7 +12864,7 @@ class MoneyFoundPlausibility(BaseModel):
     """
 
     flags: list[Flag] | None = None
-    status: Status67 | None = None
+    status: Status68 | None = None
     reuse_key: str | None = None
     """
     Rows with the same key share one verdict.
@@ -12757,7 +13014,7 @@ class Kind35(Enum):
     contracts_app = "contracts_app"
 
 
-class Role5(BaseModel):
+class Role6(BaseModel):
     role: str | None = None
     kind: Kind35 | None = None
     id: str | None = None
@@ -12822,7 +13079,7 @@ class MoneyFoundLedger(BaseModel):
     """
     not_finding_rows: int | None = None
     levers: list[MoneyFoundLever] | None = None
-    roles: list[Role5] | None = None
+    roles: list[Role6] | None = None
     skipped: list[SkippedItem] | None = None
     """
     Levers that could not run and why.
@@ -12983,14 +13240,14 @@ class Run1(BaseModel):
     """
 
     id: UUID | None = None
-    status: Status50 | None = None
+    status: Status51 | None = None
     stats: MasterRecordsStats | None = None
     error: str | None = None
     started_at: AwareDatetime | None = None
     finished_at: AwareDatetime | None = None
 
 
-class Status71(Enum):
+class Status72(Enum):
     auto = "auto"
     review = "review"
     accepted = "accepted"
@@ -13011,7 +13268,7 @@ class Record1(BaseModel):
     key: str | None = None
     name: str | None = None
     member_count: int | None = None
-    status: Status71 | None = None
+    status: Status72 | None = None
     score: float | None = None
     """
     Lowest pair probability that holds the record together.
@@ -13071,7 +13328,7 @@ class Conflict(BaseModel):
     values: list[Value2] | None = None
 
 
-class Outcome(Enum):
+class Outcome1(Enum):
     match = "match"
     close = "close"
     differs = "differs"
@@ -13080,7 +13337,7 @@ class Outcome(Enum):
 
 class Reason5(BaseModel):
     field: str | None = None
-    outcome: Outcome | None = None
+    outcome: Outcome1 | None = None
     weight: float | None = None
 
 
@@ -13105,7 +13362,7 @@ class MasterRecordsGoldenRecord(BaseModel):
     conflicts: list[Conflict] | None = None
     reasons: list[Reason5] | None = None
     score: float | None = None
-    status: Status71 | None = None
+    status: Status72 | None = None
     run_id: UUID | None = None
     decision: Decision1 | None = None
     """
@@ -13199,7 +13456,3949 @@ class MasterRecordsCrosswalkRow(BaseModel):
     golden_name: str | None = None
     source: str | None = None
     source_id: str | None = None
-    status: Status71 | None = None
+    status: Status72 | None = None
+
+
+class Sections(BaseModel):
+    """
+    Every item row, items without a place in the tree included, by its section on the build day: now (critical, overdue or due within `now_days`), month (within `month_days`), later, none (undated), info (an undated data-gap step). The daily snapshot keeps them, so the Dashboard compares the same set of items a week later.
+    """
+
+    now: int | None = None
+    month: int | None = None
+    later: int | None = None
+    none: int | None = None
+    info: int | None = None
+
+
+class Totals9(BaseModel):
+    sites: int | None = None
+    contracts: int | None = None
+    active_contracts: int | None = None
+    with_documents: int | None = None
+    required_values: int | None = None
+    ok_values: int | None = None
+    open_values: int | None = None
+    items_now: int | None = None
+    """
+    Open items that are "now", summed over the sites (items without a place in the tree left out).
+    """
+    items_open: int | None = None
+    """
+    Open items summed over the sites; undated process steps and items without a place in the tree left out.
+    """
+    undated_steps: int | None = None
+    by_kind: dict[str, int] | None = None
+    """
+    Item rows per kind: value, documents_missing, site_check, text_check, deadline, step.
+    """
+    sections: Sections | None = None
+    """
+    Every item row, items without a place in the tree included, by its section on the build day: now (critical, overdue or due within `now_days`), month (within `month_days`), later, none (undated), info (an undated data-gap step). The daily snapshot keeps them, so the Dashboard compares the same set of items a week later.
+    """
+
+
+class Link1(BaseModel):
+    """
+    How the CRM contracts linked to Contracts contracts.
+    """
+
+    linked: int | None = None
+    shared: int | None = None
+    not_in_contracts: int | None = None
+    no_documents: int | None = None
+    contracts_app_total: int | None = None
+    contracts_app_unplaced: int | None = None
+    """
+    Contracts contracts that are no CRM contract's primary link.
+    """
+    unplaced_items: int | None = None
+    """
+    Key dates and process steps of those contracts.
+    """
+
+
+class ContractDeskStatus(BaseModel):
+    built: bool | None = None
+    """
+    A build finished at least once.
+    """
+    building: bool | None = None
+    built_at: AwareDatetime | None = None
+    started_at: AwareDatetime | None = None
+    build_ms: int | None = None
+    error: str | None = None
+    """
+    `The last update failed.` when the last build failed (its own message stays with the operators); the previous index stays readable.
+    """
+    totals: Totals9 | None = None
+    link: Link1 | None = None
+    """
+    How the CRM contracts linked to Contracts contracts.
+    """
+    revision: int | None = None
+    """
+    Goes up by one with every decision made in the desk: read the lists again when it moves, as when `built_at` moves.
+    """
+    requested_at: AwareDatetime | None = None
+    """
+    When a build was last asked for (a decision, a Setup save); a build that started after it covers it.
+    """
+    now: int | None = None
+    """
+    The items in the Now section over all teams, counted at read time with the To do list's section rule (today's UTC date): always the Now total of `GET /v1/contract-desk/todo` for all teams, a decision included at once. Null before the first build, and when the count fails (the status still answers).
+    """
+
+
+class Teams(BaseModel):
+    """
+    The workspace's choices.
+    """
+
+    kinds: dict[str, str] | None = None
+    """
+    The team per item kind.
+    """
+    fields: dict[str, str] | None = None
+    """
+    The team of the value items of each attribute (`field_key`).
+    """
+
+
+class Defaults(BaseModel):
+    """
+    What the configuration gives when nothing is chosen.
+    """
+
+    kinds: dict[str, str] | None = None
+    default: str | None = None
+
+
+class Kind36(Enum):
+    value = "value"
+    documents_missing = "documents_missing"
+    site_check = "site_check"
+    text_check = "text_check"
+    deadline = "deadline"
+
+
+class Attribute1(BaseModel):
+    field_key: str | None = None
+    label: str | None = None
+    open: int | None = None
+
+
+class ContractDeskSettings(BaseModel):
+    teams: Teams | None = None
+    """
+    The workspace's choices.
+    """
+    defaults: Defaults | None = None
+    """
+    What the configuration gives when nothing is chosen.
+    """
+    available_teams: list[str] | None = None
+    """
+    The process departments plus the default team, sorted.
+    """
+    kinds: list[Kind36] | None = None
+    attributes: list[Attribute1] | None = None
+    """
+    The workspace's required attributes, most open values first.
+    """
+    updated_at: AwareDatetime | None = None
+    updated_by_name: str | None = None
+
+
+class Roles(BaseModel):
+    sale: int | None = None
+    purchase: int | None = None
+    intercompany: int | None = None
+    unassigned: int | None = None
+
+
+class ActiveRoles(BaseModel):
+    sale: int | None = None
+    purchase: int | None = None
+    intercompany: int | None = None
+
+
+class Todo(BaseModel):
+    now: int | None = None
+    open: int | None = None
+    undated_steps: int | None = None
+    """
+    Process steps without a due date of the site's contracts; not in `open`.
+    """
+
+
+class ContractDeskValueStates(BaseModel):
+    """
+    The open values of a tree line by state, counted when the line is read from its open value items: the document and the CRM differ (`mismatch`), only the document states a value (`crm_missing`), only the CRM does (`doc_missing`), neither does (`both_missing`), the CRM field is left empty on purpose while a suggestion waits (`declined`). A decided value leaves them at once, while the line's `open` (the last build's count) keeps it until the build that follows the decision: right after a build the states sum to `open`, in between the sum is lower by the values decided since.
+    """
+
+    mismatch: int | None = None
+    crm_missing: int | None = None
+    doc_missing: int | None = None
+    both_missing: int | None = None
+    declined: int | None = None
+
+
+class Severity5(Enum):
+    """
+    `bad` for a critical finding.
+    """
+
+    bad = "bad"
+    warn = "warn"
+
+
+class ContractDeskSiteFinding(BaseModel):
+    code: str | None = None
+    """
+    The finding's code, e.g. `sale-purchase`, `purchase-without-sale`, `start-gap`, `end-coverage`.
+    """
+    severity: Severity5 | None = None
+    """
+    `bad` for a critical finding.
+    """
+    count: int | None = None
+    """
+    Open findings of that code on the site.
+    """
+
+
+class Document11(Schema1):
+    pass
+
+
+class Values3(BaseModel):
+    """
+    Required attributes, those in order, those open (the counts of the last build), and the open ones by state counted when the line is read.
+    """
+
+    required: int | None = None
+    ok: int | None = None
+    open: int | None = None
+    suggested: int | None = None
+    """
+    Open values with a decision suggested and waiting.
+    """
+    states: ContractDeskValueStates | None = None
+
+
+class Todo1(BaseModel):
+    now: int | None = None
+    open: int | None = None
+    undated_steps: int | None = None
+    """
+    Process steps without a due date; not in `open`.
+    """
+
+
+class Link2(Enum):
+    """
+    How the contract relates to the Contracts app.
+    """
+
+    linked = "linked"
+    shared = "shared"
+    not_in_contracts = "not_in_contracts"
+    no_documents = "no_documents"
+
+
+class ContractDeskContractLine(BaseModel):
+    crm_key: str | None = None
+    """
+    The CRM record id, lower case.
+    """
+    site_key: str | None = None
+    role: str | None = None
+    """
+    sale, purchase, intercompany or unassigned.
+    """
+    type: str | None = None
+    name: str | None = None
+    number: str | None = None
+    partner: str | None = None
+    partner_key: str | None = None
+    """
+    The partner, trimmed and lower case; what `GET /v1/contract-desk/contracts?partner=` matches.
+    """
+    active: bool | None = None
+    start_date: date_aliased | None = None
+    end_date: date_aliased | None = None
+    has_documents: bool | None = None
+    """
+    Talonic holds the contract's documents; a site's `with_documents` counts these lines.
+    """
+    document_count: int | None = None
+    documents: list[Document11] | None = None
+    values: Values3 | None = None
+    """
+    Required attributes, those in order, those open (the counts of the last build), and the open ones by state counted when the line is read.
+    """
+    todo: Todo1 | None = None
+    next_notice: date_aliased | None = None
+    """
+    The contract's earliest open notice deadline; a past day when a notice deadline nobody handled is overdue.
+    """
+    link: Link2 | None = None
+    """
+    How the contract relates to the Contracts app.
+    """
+    contract_id: UUID | None = None
+    """
+    The Contracts contract the link points at.
+    """
+
+
+class Kind37(Enum):
+    value = "value"
+    documents_missing = "documents_missing"
+    site_check = "site_check"
+    text_check = "text_check"
+    deadline = "deadline"
+    step = "step"
+
+
+class Source17(Enum):
+    contract_check = "contract_check"
+    contracts = "contracts"
+
+
+class Urgency(Enum):
+    """
+    On the day of the read: now (critical, or due within the configured days; a passed key date included), month (within `month_days`, 30), behind (a process step whose planned day has passed), later, none (undated).
+    """
+
+    now = "now"
+    month = "month"
+    behind = "behind"
+    later = "later"
+    none = "none"
+
+
+class ContractDeskItem(BaseModel):
+    id: UUID | None = None
+    kind: Kind37 | None = None
+    source: Source17 | None = None
+    crm_key: str | None = None
+    site_key: str | None = None
+    team: str | None = None
+    """
+    The team the item belongs to: a process step's department; else the team the workspace's Setup (`GET /v1/contract-desk/settings`) chooses for the value's attribute, then for the item's kind; else the team the configuration names for the kind (`contract_management` by default).
+    """
+    due_date: date_aliased | None = None
+    """
+    An unhandled key date of a kind the configuration keeps past its day (`overdue_kinds`, notice deadlines by default) stays an item with its past date for up to `overdue_days` (90); a passed key date of any other kind is no item.
+    """
+    critical: bool | None = None
+    urgency: Urgency | None = None
+    """
+    On the day of the read: now (critical, or due within the configured days; a passed key date included), month (within `month_days`, 30), behind (a process step whose planned day has passed), later, none (undated).
+    """
+    group_key: str | None = None
+    payload: dict[str, Any] | None = None
+    """
+    Per kind. value: field_key, label, state, suggested. site_check and text_check: code, severity, params, contract_ids (left out on a `todo/items` page), role, type. deadline: key_date_id, kind, label, contract_id, contract_key. step: process_id, rule_id, rule_no, process_kind, contract_id, contract_key (contract_id and contract_key name the Contracts contract).
+    """
+    first_seen_at: AwareDatetime | None = None
+
+
+class Section(Enum):
+    now = "now"
+    month = "month"
+    behind = "behind"
+    later = "later"
+    none = "none"
+    info = "info"
+
+
+class Label1(BaseModel):
+    """
+    From the items: field_key, field_label and state (value); code (findings); date_kind (deadline); rule_id and rule_no (step).
+    """
+
+    field_key: str | None = None
+    field_label: str | None = None
+    state: str | None = None
+    code: str | None = None
+    date_kind: str | None = None
+    rule_id: str | None = None
+    rule_no: int | None = None
+
+
+class ContractDeskBatch(BaseModel):
+    """
+    The open items of one section with the same team, kind and group.
+    """
+
+    key: str | None = None
+    """
+    Opens the batch (`GET /v1/contract-desk/todo/items?batch=`).
+    """
+    section: Section | None = None
+    kind: Kind37 | None = None
+    group_key: str | None = None
+    """
+    value: `<attribute>|<state>`; findings: the finding code; deadline: the key date kind; step: the rule id; documents_missing: itself.
+    """
+    team: str | None = None
+    """
+    Never null: an item stored without a team counts under the default team.
+    """
+    count: int | None = None
+    """
+    Items in the batch.
+    """
+    contracts: int | None = None
+    """
+    CRM contracts, plus the Contracts contracts of items without a place in the tree.
+    """
+    sites: int | None = None
+    overdue: int | None = None
+    """
+    Items due before today (UTC): missed and still open.
+    """
+    earliest_due: date_aliased | None = None
+    """
+    The earliest due date of all its items; a past day when one is overdue.
+    """
+    next_due: date_aliased | None = None
+    """
+    The earliest due date of its items that is today or later; null when none is.
+    """
+    label: Label1 | None = None
+    """
+    From the items: field_key, field_label and state (value); code (findings); date_kind (deadline); rule_id and rule_no (step).
+    """
+
+
+class ContractDeskTodoSection(BaseModel):
+    total: int | None = None
+    """
+    Items in the section.
+    """
+    batches: list[ContractDeskBatch] | None = None
+    more: int | None = None
+    """
+    Batches of the section left out.
+    """
+
+
+class Section2(Enum):
+    now = "now"
+    month = "month"
+    behind = "behind"
+    later = "later"
+    none = "none"
+
+
+class Section1(ContractDeskTodoSection):
+    section: Section2 | None = None
+
+
+class Outside(BaseModel):
+    """
+    What the list leaves out: the open process steps of Contracts contracts without a place in the tree (`steps`) and how many contracts they belong to (`contracts`); their key dates stay on the list. From the last build, over all teams.
+    """
+
+    contracts: int | None = None
+    steps: int | None = None
+
+
+class ContractDeskTodo(BaseModel):
+    team: str | None = None
+    """
+    The team asked for; null for all teams.
+    """
+    teams: list[str] | None = None
+    """
+    The teams of the workspace's items outside For information, sorted; the same list the Dashboard answers.
+    """
+    sections: list[Section1] | None = None
+    """
+    now, month, behind, later, none, in this order.
+    """
+    info: ContractDeskTodoSection | None = None
+    outside: Outside | None = None
+    """
+    What the list leaves out: the open process steps of Contracts contracts without a place in the tree (`steps`) and how many contracts they belong to (`contracts`); their key dates stay on the list. From the last build, over all teams.
+    """
+    decided_today: int | None = None
+    """
+    Decisions made in the desk today (UTC) and not undone, in the whole workspace whatever the team.
+    """
+
+
+class Tiles(BaseModel):
+    now: int | None = None
+    """
+    Items in the To do section Now (of `team`).
+    """
+    month: int | None = None
+    """
+    Items in the To do section This month (of `team`).
+    """
+    behind: int | None = None
+    """
+    Process steps whose planned day has passed: the To do section Behind schedule (of `team`).
+    """
+    contracts: int | None = None
+    with_documents: int | None = None
+    required_values: int | None = None
+    ok_values: int | None = None
+
+
+class ByTeamItem(BaseModel):
+    team: str | None = None
+    now: int | None = None
+    month: int | None = None
+    behind: int | None = None
+    later: int | None = None
+    none: int | None = None
+
+
+class Week(BaseModel):
+    week_start: date_aliased | None = None
+    """
+    The Monday (UTC).
+    """
+    count: int | None = None
+
+
+class WeekAgo(BaseModel):
+    """
+    The newest snapshot from today minus 13 to today minus 7; null without one.
+    """
+
+    day: date_aliased | None = None
+    now: int | None = None
+    """
+    The snapshot's section Now, all teams; null for a snapshot written before sections were counted.
+    """
+    month: int | None = None
+    """
+    The snapshot's section This month, all teams; null for a snapshot written before sections were counted.
+    """
+    with_documents: int | None = None
+    ok_values: int | None = None
+    required_values: int | None = None
+
+
+class TrendItem(BaseModel):
+    day: date_aliased | None = None
+    ok_values: int | None = None
+    required_values: int | None = None
+
+
+class History(BaseModel):
+    since: date_aliased | None = None
+    """
+    The day of the oldest snapshot: since when the index counts.
+    """
+    week_ago: WeekAgo | None = None
+    """
+    The newest snapshot from today minus 13 to today minus 7; null without one.
+    """
+    trend: list[TrendItem] | None = None
+
+
+class Values4(BaseModel):
+    required: int | None = None
+    ok: int | None = None
+    open: int | None = None
+    mismatch: int | None = None
+    crm_missing: int | None = None
+    doc_missing: int | None = None
+    both_missing: int | None = None
+    declined: int | None = None
+    """
+    Left empty on purpose in the CRM with a suggestion waiting.
+    """
+
+
+class Batches(BaseModel):
+    """
+    Per open state with a count above 0, the key of the To do batch holding exactly those values (`GET /v1/contract-desk/todo/items?batch=`); a state without values is left out.
+    """
+
+    mismatch: str | None = None
+    crm_missing: str | None = None
+    doc_missing: str | None = None
+    both_missing: str | None = None
+    declined: str | None = None
+
+
+class Attribute2(BaseModel):
+    field_key: str | None = None
+    label: str | None = None
+    required: int | None = None
+    ok: int | None = None
+    open: int | None = None
+    mismatch: int | None = None
+    crm_missing: int | None = None
+    doc_missing: int | None = None
+    both_missing: int | None = None
+    declined: int | None = None
+    batches: Batches | None = None
+    """
+    Per open state with a count above 0, the key of the To do batch holding exactly those values (`GET /v1/contract-desk/todo/items?batch=`); a state without values is left out.
+    """
+
+
+class Documents2(BaseModel):
+    contracts: int | None = None
+    with_documents: int | None = None
+    active_without_documents: int | None = None
+
+
+class ContractDeskQuality(BaseModel):
+    values: Values4 | None = None
+    attributes: list[Attribute2] | None = None
+    attributes_total: int | None = None
+    documents: Documents2 | None = None
+    link: dict[str, int] | None = None
+    """
+    The link report of the last build, as `GET /v1/contract-desk/status` answers it.
+    """
+
+
+class State8(Enum):
+    match = "match"
+    mismatch = "mismatch"
+    crm_missing = "crm_missing"
+    crm_declined = "crm_declined"
+    doc_missing = "doc_missing"
+    both_missing = "both_missing"
+
+
+class Verdict7(Enum):
+    crm_ok = "crm_ok"
+    crm_update = "crm_update"
+    not_maintained = "not_maintained"
+
+
+class Status75(Enum):
+    active = "active"
+    suggested = "suggested"
+    resolved = "resolved"
+
+
+class Decision2(BaseModel):
+    verdict: Verdict7 | None = None
+    status: Status75 | None = None
+
+
+class ContractDeskValue(BaseModel):
+    key: str | None = None
+    label: str | None = None
+    state: State8 | None = None
+    document_value: str | None = None
+    crm_value: str | None = None
+    needs_look: bool | None = None
+    """
+    Required and still waiting for a person.
+    """
+    decision: Decision2 | None = None
+    item_id: UUID | None = None
+    """
+    The open value's item (its decision: `GET /v1/contract-desk/items/{id}/decision`); null when the value is not open in the index.
+    """
+
+
+class ContractDeskLetter(BaseModel):
+    """
+    The contract's record in Document Generation: the data product Contract Check reads and the contract's row in it. Set when the workspace added Document Generation, Contract Check's settings name a data product and the contract has a row; the desk produces no letter itself.
+    """
+
+    product_id: str | None = None
+    record_id: str | None = None
+
+
+class ContractDeskPassage(BaseModel):
+    """
+    The passage one document's value of a value item was read from. Both fields are null when no passage of the document backs the value.
+    """
+
+    quote: str | None = None
+    """
+    The passage's text as the document holds it, trimmed; past the configured length (2000 characters by default) only its beginning, with `truncated` true.
+    """
+    page: int | None = Field(None, ge=1)
+    """
+    The page of the document the passage stands on, counted from 1; null when it is not known.
+    """
+    truncated: bool | None = None
+    """
+    True when `quote` is only the beginning of a longer passage.
+    """
+
+
+class Kind39(Enum):
+    value = "value"
+
+
+class State9(Enum):
+    mismatch = "mismatch"
+    crm_missing = "crm_missing"
+    doc_missing = "doc_missing"
+    both_missing = "both_missing"
+    declined = "declined"
+
+
+class Document12(BaseModel):
+    document_id: str | None = None
+    name: str | None = None
+    value: str | None = None
+
+
+class FromEnum(Enum):
+    talonic = "talonic"
+    crm = "crm"
+    document = "document"
+
+
+class Option1(BaseModel):
+    value: str | None = None
+    from_: list[FromEnum] | None = Field(None, alias="from")
+
+
+class Mode7(Enum):
+    """
+    What this caller's decision becomes, as Contract Check's own dry run answers it.
+    """
+
+    decide = "decide"
+    suggest = "suggest"
+
+
+class Suggestion(BaseModel):
+    """
+    A suggestion waiting for a person who may settle the field; never accepted with a key (`can_accept` false).
+    """
+
+    decision_id: UUID | None = None
+    value: str | None = None
+    by_name: str | None = None
+    at: AwareDatetime | None = None
+    can_accept: bool | None = None
+
+
+class Question(BaseModel):
+    """
+    A value.
+    """
+
+    kind: Kind39 | None = None
+    field_key: str | None = None
+    label: str | None = None
+    state: State9 | None = None
+    attr: dict[str, Any] | None = None
+    """
+    The attribute exactly as `GET /v1/contract-check/contracts/{id}` returns it.
+    """
+    documents: list[Document12] | None = None
+    """
+    Each document of the contract that carries the attribute, in Contract Check's order, with its name and its own value.
+    """
+    options: list[Option1] | None = None
+    """
+    The distinct non-empty values to pick from, the Talonic value first, each with every place it stands.
+    """
+    crm_add: bool | None = None
+    """
+    The action `crm_add` is offered: the CRM lacks a value Talonic holds.
+    """
+    mode: Mode7 | None = None
+    """
+    What this caller's decision becomes, as Contract Check's own dry run answers it.
+    """
+    suggestion: Suggestion | None = None
+    """
+    A suggestion waiting for a person who may settle the field; never accepted with a key (`can_accept` false).
+    """
+
+
+class Kind40(Enum):
+    deadline = "deadline"
+
+
+class Action5(Enum):
+    notice_sent = "notice_sent"
+    renewal_declined = "renewal_declined"
+    terminated = "terminated"
+    handled = "handled"
+
+
+class Question1(BaseModel):
+    """
+    A key date.
+    """
+
+    kind: Kind40 | None = None
+    key_date_kind: str | None = None
+    label: str | None = None
+    due_date: date_aliased | None = None
+    actions: list[Action5] | None = None
+
+
+class Kind41(Enum):
+    step = "step"
+
+
+class Action6(Enum):
+    handled = "handled"
+
+
+class Question2(BaseModel):
+    """
+    A process step.
+    """
+
+    kind: Kind41 | None = None
+    rule_no: int | None = None
+    due_date: date_aliased | None = None
+    actions: list[Action6] | None = None
+
+
+class ContractDeskDecisionPackage(BaseModel):
+    item: ContractDeskItem | None = None
+    contract: ContractDeskContractLine | None = None
+    """
+    The item's contract line, when it sits on a CRM contract.
+    """
+    site_name: str | None = None
+    can_decide: bool | None = None
+    """
+    This key may decide: scope `write` and its person holds `edit` right now, and the workspace added the item's source app.
+    """
+    question: Question | Question1 | Question2 | None = None
+    """
+    Null for missing documents and the two findings (Contract Check has no write path for them), and for a value Contract Check no longer holds.
+    """
+    letter: ContractDeskLetter | None = None
+
+
+class Status76(Enum):
+    """
+    `suggested`: the value waits for a person who may settle the field; the item stays open, marked as waiting.
+    """
+
+    decided = "decided"
+    suggested = "suggested"
+
+
+class CrmReport(Enum):
+    """
+    What Contract Check reports to the CRM: a value to update, a value missing; null for none.
+    """
+
+    update = "update"
+    missing = "missing"
+
+
+class ContractDeskDecisionOutcome(BaseModel):
+    status: Status76 | None = None
+    """
+    `suggested`: the value waits for a person who may settle the field; the item stays open, marked as waiting.
+    """
+    dry_run: bool | None = None
+    decision_id: UUID | None = None
+    """
+    The desk's log row (`GET /v1/contract-desk/decisions`); null on a dry run.
+    """
+    undoable: bool | None = None
+    crm_report: CrmReport | None = None
+    """
+    What Contract Check reports to the CRM: a value to update, a value missing; null for none.
+    """
+    revision: int | None = None
+    """
+    The index revision after the decision (`GET /v1/contract-desk/status`).
+    """
+
+
+class Kind42(Enum):
+    value = "value"
+    deadline = "deadline"
+    step = "step"
+
+
+class Action7(Enum):
+    set = "set"
+    crm_add = "crm_add"
+    handled = "handled"
+    notice_sent = "notice_sent"
+    renewal_declined = "renewal_declined"
+    terminated = "terminated"
+    accept = "accept"
+
+
+class Status77(Enum):
+    decided = "decided"
+    suggested = "suggested"
+
+
+class Contract3(BaseModel):
+    crm_key: str | None = None
+    contract_id: str | None = None
+    """
+    The Contracts contract.
+    """
+    number: str | None = None
+    partner: str | None = None
+    site_key: str | None = None
+    site_name: str | None = None
+
+
+class ContractDeskDecision(BaseModel):
+    id: UUID | None = None
+    at: AwareDatetime | None = None
+    by_name: str | None = None
+    """
+    The person; over the API the OAuth person's name, or `api:<key id>` for a key.
+    """
+    mine: bool | None = None
+    kind: Kind42 | None = None
+    action: Action7 | None = None
+    value: str | None = None
+    note: str | None = None
+    status: Status77 | None = None
+    item: ContractDeskItem | None = None
+    contract: Contract3 | None = None
+    undoable: bool | None = None
+    """
+    The latest decision of its item (for a contract outcome also of its contract), not undone, the source has an undo (a handled key date or step, a contract outcome), and the item is not open again. Read from the desk's log only: a state set in Contracts since then shows at the undo, which answers 409 `not_undoable`.
+    """
+    undone_at: AwareDatetime | None = None
+    undone_by_name: str | None = None
+
+
+class Lever(BaseModel):
+    model_config = ConfigDict(
+        extra="allow",
+    )
+    id: str | None = None
+    name: str | None = None
+    category: str | None = None
+    kind: Kind34 | None = None
+    entitlement: float | None = None
+    exposure: float | None = None
+    rows: int | None = None
+    open_rows: int | None = None
+
+
+class Party1(BaseModel):
+    party: str | None = None
+    rows: int | None = None
+    amount: float | None = None
+    """
+    Open amount, to the cent.
+    """
+
+
+class Facets(BaseModel):
+    status: dict[str, int] | None = None
+    """
+    Rows per status.
+    """
+    tier: dict[str, int] | None = None
+    state: dict[str, int] | None = None
+    parties: list[Party1] | None = None
+    """
+    Parties by open amount, largest first.
+    """
+
+
+class MoneyFoundLedgerSummary(BaseModel):
+    """
+    The fields of `MoneyFoundLedger`, with each lever carrying row counts instead of rows, plus `rows` and `facets`.
+    """
+
+    engine: Engine | None = None
+    currency: str | None = None
+    """
+    ISO 4217 code of every amount.
+    """
+    as_of: str | None = None
+    tenant_id: UUID | None = None
+    generated_at: AwareDatetime | None = None
+    sources: dict[str, Any] | None = None
+    direct_entitlement_total: float | None = None
+    audited_spend_total: float | None = None
+    signal_exposure_total: float | None = None
+    further_direct_total: float | None = None
+    resolved_total: float | None = None
+    estimated_total: float | None = None
+    potential_total: float | None = None
+    upside_total: float | None = None
+    held_for_review_total: float | None = None
+    held_for_review_rows: int | None = None
+    not_finding_total: float | None = None
+    not_finding_rows: int | None = None
+    roles: list[dict[str, Any]] | None = None
+    skipped: list[dict[str, Any]] | None = None
+    rows: int | None = None
+    """
+    Rows of the ledger.
+    """
+    levers: list[Lever] | None = None
+    """
+    Each lever as in the ledger, without `rows`, `basis_evidence` and `chart`, with `rows` and `open_rows` as counts.
+    """
+    facets: Facets | None = None
+
+
+class ContractsProcessSummary(BaseModel):
+    tasks: int | None = None
+    """
+    Open tasks (data gaps not counted).
+    """
+    contracts: int | None = None
+    """
+    Contracts with at least one open task.
+    """
+    due_30: int | None = None
+    """
+    Tasks due within 30 days, overdue included.
+    """
+    contracts_due_30: int | None = None
+    gap_rules: int | None = None
+    """
+    Rules with at least one data gap.
+    """
+    by_department: dict[str, int] | None = None
+    """
+    Open tasks per department.
+    """
+
+
+class Notice(BaseModel):
+    """
+    Notice that is ours to give within 90 and within 30 days.
+    """
+
+    due_90: int | None = None
+    due_30: int | None = None
+
+
+class Value3(BaseModel):
+    """
+    Their annual value; null when none states one or the currencies differ.
+    """
+
+    amount: float | None = None
+    currency: str | None = None
+
+
+class Renewal(BaseModel):
+    """
+    Customer contracts the customer can leave within a year.
+    """
+
+    count: int | None = None
+    value: Value3 | None = None
+    """
+    Their annual value; null when none states one or the currencies differ.
+    """
+    without_value: int | None = None
+
+
+class Week1(BaseModel):
+    sell: int | None = None
+    ours: int | None = None
+
+
+class Exits(BaseModel):
+    weeks: list[Week1] | None = None
+    """
+    52 weeks from today: customer exits (`sell`) and our own notice (`ours`) per week.
+    """
+
+
+class Agenda(BaseModel):
+    """
+    Open key dates within the alert horizon.
+    """
+
+    open: int | None = None
+    due_14: int | None = None
+
+
+class ContractsRegisterSummary(BaseModel):
+    contracts: int | None = None
+    parties: int | None = None
+    """
+    Distinct counterparties.
+    """
+    views: dict[str, int] | None = None
+    """
+    Contracts per register view (all, active, notice_soon, customer_exit, auto_renewal, open_ended, ended, review, money).
+    """
+    notice: Notice | None = None
+    """
+    Notice that is ours to give within 90 and within 30 days.
+    """
+    renewal: Renewal | None = None
+    """
+    Customer contracts the customer can leave within a year.
+    """
+    exits: Exits | None = None
+    agenda: Agenda | None = None
+    """
+    Open key dates within the alert horizon.
+    """
+    processes: ContractsProcessSummary | None = None
+
+
+class Gap(BaseModel):
+    rule_id: str | None = None
+    rule_no: int | None = None
+    department: Department | None = None
+    contracts: int | None = None
+
+
+class ContractsProcessBucket(BaseModel):
+    data: list[ContractsProcessItem] | None = None
+    total: int | None = None
+
+
+class RulesMode(Enum):
+    all = "all"
+    chosen = "chosen"
+
+
+class ContractsSettings(BaseModel):
+    rules_mode: RulesMode | None = None
+    active_rule_ids: list[str] | None = None
+    """
+    The chosen rule ids, in catalogue order.
+    """
+    updated_at: AwareDatetime | None = None
+    updated_by: str | None = None
+    """
+    Who saved it last; `api:<key id>` for an API key.
+    """
+    total_rules: int | None = None
+    """
+    Rules in the catalogue.
+    """
+
+
+class PortfolioCompany(BaseModel):
+    account_id: UUID | None = None
+    name: str | None = None
+    documents: int | None = None
+    """
+    Documents the person behind the key may see.
+    """
+    documents_read: int | None = None
+    conflicts: int | None = None
+    """
+    Findings shown.
+    """
+
+
+class Kpi(Enum):
+    carr = "carr"
+    arr = "arr"
+    revenue = "revenue"
+    gross_margin_pct = "gross_margin_pct"
+    ebitda = "ebitda"
+    net_burn = "net_burn"
+    cash = "cash"
+    runway_months = "runway_months"
+    headcount = "headcount"
+    customers = "customers"
+
+
+class Basis7(Enum):
+    actual = "actual"
+    restated = "restated"
+    draft = "draft"
+    forecast = "forecast"
+    budget = "budget"
+
+
+class Scope6(Enum):
+    """
+    `group`: the whole company; `part`: one entity, location or segment.
+    """
+
+    group = "group"
+    part = "part"
+
+
+class DocType(Enum):
+    reporting = "reporting"
+    board = "board"
+    model = "model"
+    budget = "budget"
+    other = "other"
+
+
+class PortfolioReading(BaseModel):
+    """
+    One value as a document states it.
+    """
+
+    kpi: Kpi | None = None
+    period: str | None = None
+    """
+    Month `YYYY-MM` (period end), quarter `YYYY-Qn` or fiscal year `FYYYYY`.
+    """
+    basis: Basis7 | None = None
+    value: float | None = None
+    currency: str | None = None
+    label: str | None = None
+    """
+    The measure's own name in the document.
+    """
+    locator: str | None = None
+    """
+    Where in the document: page, sheet and row, or slide.
+    """
+    quote: str | None = None
+    """
+    The source text, verbatim.
+    """
+    scope: Scope6 | None = None
+    """
+    `group`: the whole company; `part`: one entity, location or segment.
+    """
+    document_date: date_aliased | None = None
+    """
+    The report date, else the upload date.
+    """
+    document_id: UUID | None = None
+    filename: str | None = None
+    doc_type: DocType | None = None
+    as_of: str | None = None
+    """
+    Last month of actuals in the document, `YYYY-MM`.
+    """
+
+
+class PortfolioCite(BaseModel):
+    value: float | None = None
+    basis: Basis7 | None = None
+    label: str | None = None
+    locator: str | None = None
+    quote: str | None = None
+    filename: str | None = None
+    document_date: date_aliased | None = None
+
+
+class Kind44(Enum):
+    self = "self"
+    restated = "restated"
+
+
+class Document13(BaseModel):
+    """
+    `self`: the document; `restated`: the later edition.
+    """
+
+    document_id: UUID | None = None
+    filename: str | None = None
+    document_date: date_aliased | None = None
+
+
+class Period6(BaseModel):
+    period: str | None = None
+    stated: list[PortfolioCite] | None = None
+    previous: list[PortfolioCite] | None = None
+    """
+    `restated` only: what the previous edition stated.
+    """
+    shown: PortfolioCite | None = None
+    others: list[PortfolioCite] | None = None
+
+
+class Verdict8(Enum):
+    """
+    `noise` when the two figures are different measures; null until checked.
+    """
+
+    real = "real"
+    noise = "noise"
+
+
+class PortfolioConflict(BaseModel):
+    """
+    `self`: one document states two different values for the same figure. `restated`: a later edition of a recurring report changes a month the previous edition had closed.
+    """
+
+    kind: Kind44 | None = None
+    kpi: str | None = None
+    label: str | None = None
+    document: Document13 | None = None
+    """
+    `self`: the document; `restated`: the later edition.
+    """
+    periods: list[Period6] | None = None
+    gap: float | None = Field(None, ge=0.0, le=1.0)
+    """
+    Largest relative difference in the finding.
+    """
+    why: str | None = None
+    """
+    One line a person can act on.
+    """
+    verdict: Verdict8 | None = None
+    """
+    `noise` when the two figures are different measures; null until checked.
+    """
+    reason: str | None = None
+    """
+    Why it is noise, or what to ask the company.
+    """
+
+
+class Cells(BaseModel):
+    value: float | None = None
+    """
+    The latest edition of the highest-ranked document type that reports the period as an actual.
+    """
+    currency: str | None = None
+    basis: str | None = None
+    source: PortfolioReading | None = None
+    conflicts: list[PortfolioReading] | None = None
+    """
+    Readings that differ from `value`; empty unless a shown finding covers the cell.
+    """
+    readings: list[PortfolioReading] | None = None
+    """
+    Every actual reading of the cell, the shown one first.
+    """
+
+
+class Row4(BaseModel):
+    kpi: str | None = None
+    label: str | None = None
+    cells: dict[str, Cells] | None = None
+    """
+    By period.
+    """
+
+
+class PortfolioCompanyTable(BaseModel):
+    periods: list[str] | None = None
+    rows: list[Row4] | None = None
+    conflicts: list[PortfolioConflict] | None = None
+    dismissed: list[PortfolioConflict] | None = None
+    """
+    Findings judged to compare different measures.
+    """
+
+
+class Stats2(BaseModel):
+    """
+    Headline figures over the whole register.
+    """
+
+    contracts: int | None = None
+    priced: int | None = None
+    """
+    Contracts with a price clause.
+    """
+    complete: int | None = None
+    billed: int | None = None
+    open_inputs: int | None = None
+    assumed: int | None = None
+    ended: int | None = None
+    """
+    Priced contracts that ended before the plan year.
+    """
+    not_sold: int | None = None
+    """
+    Priced contracts the workspace buys rather than sells.
+    """
+    expected_net: float | None = None
+    """
+    Expected net amount of the priced contracts that still bill a customer in the year.
+    """
+    currency: str | None = None
+
+
+class CostUnit1(BaseModel):
+    yes: int | None = None
+    no: int | None = None
+
+
+class Counts(BaseModel):
+    """
+    Filter counts over the whole register.
+    """
+
+    state: dict[str, int] | None = None
+    contract: dict[str, int] | None = None
+    cost_unit: CostUnit1 | None = None
+
+
+class PriceBaselineRegisterPage(BaseModel):
+    data: list[PriceBaselineRegisterRow] | None = None
+    shown: int | None = None
+    """
+    Rows matching the filters.
+    """
+    total: int | None = None
+    """
+    Rows of the register.
+    """
+    page: int | None = None
+    limit: int | None = None
+    stats: Stats2 | None = None
+    """
+    Headline figures over the whole register.
+    """
+    counts: Counts | None = None
+    """
+    Filter counts over the whole register.
+    """
+
+
+class Status78(BaseModel):
+    """
+    The last sync's state and counts.
+    """
+
+    syncing: bool | None = None
+    started_at: AwareDatetime | None = None
+    error: str | None = None
+    contracts: int | None = None
+    sites: int | None = None
+    unplaced_rows: int | None = None
+    unmatched_rows: int | None = None
+    """
+    Product rows without a CRM record (counted, not placed).
+    """
+    ambiguous_rows: int | None = None
+    """
+    Product rows matching a CRM record another row took first.
+    """
+    product_updated_at: AwareDatetime | None = None
+    table_updated_at: AwareDatetime | None = None
+    pipeline_ids: list[UUID] | None = None
+    review_updated_at: AwareDatetime | None = None
+    """
+    When a person last decided a field on one of the product's documents.
+    """
+    rerun: bool | None = None
+    """
+    Settings were saved while a sync ran: it runs once more.
+    """
+
+
+class ContractCheckStatus(BaseModel):
+    installed: bool | None = None
+    """
+    The app is added to the workspace.
+    """
+    configured: bool | None = None
+    """
+    Settings name the CRM column the site is read from.
+    """
+    syncing: bool | None = None
+    synced_at: AwareDatetime | None = None
+    data_product_id: UUID | None = None
+    status: Status78 | None = None
+    """
+    The last sync's state and counts.
+    """
+
+
+class Site(BaseModel):
+    column: str
+    pattern: str | None = Field(None, max_length=200)
+    """
+    A regular expression whose first capture group cuts the site key out of the value.
+    """
+
+
+class Values5(Enum):
+    purchase = "purchase"
+    sale = "sale"
+    intercompany = "intercompany"
+
+
+class Role7(BaseModel):
+    column: str
+    values: dict[str, Values5] | None = None
+    """
+    CRM value to role.
+    """
+
+
+class Active(BaseModel):
+    column: str | None = None
+    values: list[str] | None = None
+
+
+class Tree(BaseModel):
+    key: str
+    """
+    The CRM record id column.
+    """
+    site: Site
+    site_name: str | None = None
+    role: Role7
+    type: str | None = None
+    legacy_type: str | None = None
+    active: Active | None = None
+    status: str | None = None
+    start: str | None = None
+    end: str | None = None
+    partner: list[str] | None = None
+    """
+    Columns; the first non-empty one wins.
+    """
+    name: str | None = None
+    number: str | None = None
+
+
+class DeclinedItem(RootModel[str]):
+    root: str = Field(..., max_length=200)
+
+
+class Thresholds1(BaseModel):
+    start_gap_years: float | None = Field(2, ge=0.0, le=100.0)
+    similarity: float | None = Field(0.9, ge=0.5, le=1.0)
+    """
+    How alike two main documents must be to count as sharing a standard text.
+    """
+    end_coverage: bool | None = True
+    date_rule_types: list[str] | None = None
+    purchase_overrun_years: float | None = Field(5, ge=0.0, le=100.0)
+
+
+class ContractCheckSettings(BaseModel):
+    """
+    Where each tree property sits in the CRM table, the required attributes per type, and the thresholds.
+    """
+
+    tree: Tree
+    required: dict[str, list[str]] | None = None
+    """
+    Required attributes (field keys) per contract type.
+    """
+    varies: list[str] | None = None
+    """
+    Fields that differ between sibling contracts by nature.
+    """
+    declined: list[DeclinedItem] | None = Field(None, max_length=50)
+    """
+    The CRM's own words for a field left empty on purpose; such a field is no gap.
+    """
+    thresholds: Thresholds1 | None = None
+
+
+class Product2(Schema1):
+    pass
+
+
+class Field2(BaseModel):
+    key: str | None = None
+    label: str | None = None
+    column: str | None = None
+
+
+class Binding(BaseModel):
+    """
+    The CRM table bound to the data product.
+    """
+
+    reference_data_id: UUID | None = None
+    match_key: str | None = None
+    fields: list[Field2] | None = None
+
+
+class ContractCheckSettingsView(BaseModel):
+    data_product_id: UUID | None = None
+    settings: ContractCheckSettings | None = None
+    products: list[Product2] | None = None
+    binding: Binding | None = None
+    """
+    The CRM table bound to the data product.
+    """
+    columns: list[str] | None = None
+    samples: list[dict[str, Any]] | None = None
+    """
+    Up to five CRM rows.
+    """
+    types: list[str] | None = None
+    """
+    Contract types seen in the last sync.
+    """
+
+
+class ContractCheckRoleCounts(BaseModel):
+    purchase: int | None = None
+    sale: int | None = None
+    intercompany: int | None = None
+    unassigned: int | None = None
+
+
+class ContractCheckSite(BaseModel):
+    site_key: str | None = None
+    site_name: str | None = None
+    contracts: int | None = None
+    with_documents: int | None = None
+    counts: ContractCheckRoleCounts | None = None
+    active_counts: ContractCheckRoleCounts | None = None
+
+
+class Findings(BaseModel):
+    """
+    Findings per check.
+    """
+
+    field_1: int | None = Field(None, alias="1")
+    field_2: int | None = Field(None, alias="2")
+    field_3: int | None = Field(None, alias="3")
+
+
+class ContractCheckSiteSummary(ContractCheckSite):
+    findings: Findings | None = None
+    """
+    Findings per check.
+    """
+    bad: bool | None = None
+    """
+    At least one finding of severity `bad`.
+    """
+
+
+class DocValue(BaseModel):
+    document_id: UUID | None = None
+    value: str | None = None
+    quoted: bool | None = None
+    """
+    A passage of the document backs the value.
+    """
+
+
+class ContractCheckAttr(BaseModel):
+    key: str | None = None
+    label: str | None = None
+    type: str | None = None
+    current: str | None = None
+    """
+    What Talonic holds: the value of the latest document that states one.
+    """
+    crm: str | None = None
+    """
+    What the CRM holds.
+    """
+    doc_values: list[DocValue] | None = None
+    """
+    Each document's own value, main document first.
+    """
+    source_document_id: UUID | None = None
+    """
+    The document the Talonic value comes from.
+    """
+    source_pipeline_document_id: UUID | None = None
+
+
+class Role8(Enum):
+    purchase = "purchase"
+    sale = "sale"
+    intercompany = "intercompany"
+    unassigned = "unassigned"
+
+
+class ContractCheckContract(BaseModel):
+    id: str | None = None
+    crm_key: str | None = None
+    """
+    The CRM record id in lower case.
+    """
+    site_key: str | None = None
+    site_name: str | None = None
+    role: Role8 | None = None
+    type: str | None = None
+    legacy_type: str | None = None
+    name: str | None = None
+    number: str | None = None
+    partner: str | None = None
+    status: str | None = None
+    active: bool | None = None
+    start: date_aliased | None = None
+    end: date_aliased | None = None
+    product_row_id: str | None = None
+    """
+    Null when Talonic holds no documents for the contract (CRM only).
+    """
+    document_ids: list[UUID] | None = None
+    doc_names: dict[str, str] | None = None
+    """
+    Readable name per document id.
+    """
+    anchor_document_id: UUID | None = None
+    """
+    The main document.
+    """
+    attrs: list[ContractCheckAttr] | None = None
+    text_group: str | None = None
+    """
+    The group of sibling contracts sharing a standard text; null when none.
+    """
+    text_similarity: float | None = None
+
+
+class Status79(Enum):
+    """
+    `suggested` waits for a person with the right to decide; `resolved` was closed later.
+    """
+
+    active = "active"
+    suggested = "suggested"
+    resolved = "resolved"
+
+
+class ResolvedBy(Enum):
+    """
+    `sync` the CRM took the value; `drift` both sides moved away from it; `accepted` a suggestion was accepted.
+    """
+
+    sync = "sync"
+    drift = "drift"
+    accepted = "accepted"
+
+
+class ContractCheckDecision(BaseModel):
+    id: UUID | None = None
+    crm_key: str | None = None
+    field_key: str | None = None
+    verdict: Verdict7 | None = None
+    value: str | None = None
+    status: Status79 | None = None
+    """
+    `suggested` waits for a person with the right to decide; `resolved` was closed later.
+    """
+    resolved_by: ResolvedBy | None = None
+    """
+    `sync` the CRM took the value; `drift` both sides moved away from it; `accepted` a suggestion was accepted.
+    """
+    by: str | None = None
+    at: AwareDatetime | None = None
+    reason: str | None = None
+
+
+class Id1(Enum):
+    sale_purchase = "sale-purchase"
+    purchase_without_sale = "purchase-without-sale"
+    intercompany_without_sale = "intercompany-without-sale"
+    start_gap = "start-gap"
+    end_coverage = "end-coverage"
+    purchase_overrun = "purchase-overrun"
+    intercompany_end = "intercompany-end"
+
+
+class State10(Enum):
+    ok = "ok"
+    bad = "bad"
+    warn = "warn"
+    info = "info"
+    na = "na"
+
+
+class ContractCheckRoleCheck(BaseModel):
+    """
+    One result of the roles check (check 3) on a site.
+    """
+
+    id: Id1 | None = None
+    state: State10 | None = None
+    params: dict[str, str | float] | None = None
+    contract_ids: list[str] | None = None
+
+
+class ContractCheckTextGroup(BaseModel):
+    """
+    Sibling contracts of one site, role and type whose main documents share a standard text (check 2).
+    """
+
+    key: str | None = None
+    site_key: str | None = None
+    role: Role8 | None = None
+    type: str | None = None
+    contracts: list[ContractCheckContract] | None = None
+    similarity: float | None = None
+    out_of_sync: list[str] | None = None
+    """
+    Fields whose CRM values differ between the siblings.
+    """
+    expected: list[str] | None = None
+    same_file_ids: list[str] | None = None
+    """
+    Contracts that look like one file filed twice.
+    """
+
+
+class Mode8(IntEnum):
+    """
+    The check.
+    """
+
+    integer_1 = 1
+    integer_2 = 2
+    integer_3 = 3
+
+
+class Severity6(Enum):
+    bad = "bad"
+    warn = "warn"
+    info = "info"
+
+
+class ContractCheckFinding(BaseModel):
+    id: str | None = None
+    mode: Mode8 | None = None
+    """
+    The check.
+    """
+    severity: Severity6 | None = None
+    site_key: str | None = None
+    code: str | None = None
+    """
+    open_attributes, declined_values, same_file, crm_out_of_sync, crm_only, talonic_only, or a roles-check id.
+    """
+    contract_ids: list[str] | None = None
+    role: Role8 | None = None
+    type: str | None = None
+    params: dict[str, str | float] | None = None
+
+
+class Verdict10(Enum):
+    crm_update = "crm_update"
+    not_maintained = "not_maintained"
+
+
+class ContractCheckWorklistItem(BaseModel):
+    decision_id: UUID | None = None
+    crm_key: str | None = None
+    site_key: str | None = None
+    contract_name: str | None = None
+    number: str | None = None
+    partner: str | None = None
+    field_key: str | None = None
+    field_label: str | None = None
+    crm_value: str | None = None
+    decided_value: str | None = None
+    verdict: Verdict10 | None = None
+    by: str | None = None
+    at: AwareDatetime | None = None
+    reason: str | None = None
+
+
+class Status80(Enum):
+    """
+    `decided` a verdict in force; `suggested` waits for a person with the right; `crm_only` the contract has no documents in Talonic; `not_found` no such contract or attribute; `failed` it could not be recorded.
+    """
+
+    decided = "decided"
+    suggested = "suggested"
+    crm_only = "crm_only"
+    not_found = "not_found"
+    failed = "failed"
+
+
+class DocumentSide(Enum):
+    """
+    What happened on the document: the field was settled in review, a suggestion was filed there, or nothing was recorded there.
+    """
+
+    resolved = "resolved"
+    recommended = "recommended"
+    not_recorded = "not_recorded"
+
+
+class ContractCheckDecisionResult(BaseModel):
+    contract_id: str | None = None
+    field_key: str | None = None
+    status: Status80 | None = None
+    """
+    `decided` a verdict in force; `suggested` waits for a person with the right; `crm_only` the contract has no documents in Talonic; `not_found` no such contract or attribute; `failed` it could not be recorded.
+    """
+    document_side: DocumentSide | None = None
+    """
+    What happened on the document: the field was settled in review, a suggestion was filed there, or nothing was recorded there.
+    """
+    reason: str | None = None
+
+
+class Field3(Enum):
+    entity = "entity"
+    due_date = "due_date"
+    fx_rate = "fx_rate"
+    po_number = "po_number"
+
+
+class ApBillSuggestionInput(BaseModel):
+    bill_key: str = Field(..., max_length=300, min_length=1)
+    """
+    The bill's `key`.
+    """
+    field: Field3
+
+
+class ApRuleCompileInput(BaseModel):
+    locale: str | None = Field(None, max_length=10)
+    """
+    The language the checks' wording is written in (de, en, es, fr, it, pt; English otherwise).
+    """
+    rule_ids: list[UUID] | None = Field(None, max_length=100)
+    """
+    Only these rules; every `heavy` rule when absent.
+    """
+
+
+class Mode9(Enum):
+    """
+    `heavy` the documents are read for each check; `light` its field check decides; `light_then_heavy` its field check decides what it can and the documents are read for the rest.
+    """
+
+    heavy = "heavy"
+    light = "light"
+    light_then_heavy = "light_then_heavy"
+
+
+class ComplianceRuleCompileInput(BaseModel):
+    locale: str | None = Field(None, max_length=10)
+    """
+    The language the checks' wording is written in (de, en, es, fr, it, pt; English otherwise).
+    """
+    rule_ids: list[UUID] | None = Field(None, max_length=100)
+    """
+    Only these rules; every `heavy` rule of the framework when absent.
+    """
+
+
+class Outcomes(BaseModel):
+    """
+    One sentence per outcome, for a reviewer.
+    """
+
+    passed: str | None = None
+    failed: str | None = None
+    unclear: str | None = None
+
+
+class Readback(BaseModel):
+    """
+    The check restated in plain language.
+    """
+
+    headline: str | None = None
+    body: str | None = None
+    outcomes: Outcomes | None = None
+    """
+    One sentence per outcome, for a reviewer.
+    """
+
+
+class ComplianceRuleCheckView(BaseModel):
+    """
+    A field check as a person reads it.
+    """
+
+    readback: Readback | None = None
+    """
+    The check restated in plain language.
+    """
+    fields: list[str] | None = None
+    """
+    The fields the check reads; fields of linked documents as `alias.field`.
+    """
+
+
+class By(Enum):
+    person = "person"
+
+
+class LastDisagreement(BaseModel):
+    evaluation_id: str | None = None
+    light: str | None = None
+    heavy: str | None = None
+    by: By | None = None
+    at: AwareDatetime | None = None
+
+
+class ComplianceLightRecord(BaseModel):
+    """
+    How a rule's field check fares against full reads of the documents; it moves the rule to its field check once `agree` reaches `needed`.
+    """
+
+    agree: int | None = None
+    needed: int | None = None
+    disagreed: bool | None = None
+    """
+    The check once disagreed; the rule then stays `heavy`.
+    """
+    last_disagreement: LastDisagreement | None = None
+
+
+class Status81(Enum):
+    check = "check"
+
+
+class ComplianceRuleProposal1(BaseModel):
+    """
+    What proposing a field check for a rule returns.
+    """
+
+    rule_id: UUID
+    status: Status81
+    check: ComplianceRuleCheckView
+
+
+class Status82(Enum):
+    heavy = "heavy"
+
+
+class ComplianceRuleProposal2(BaseModel):
+    """
+    What proposing a field check for a rule returns.
+    """
+
+    rule_id: UUID
+    status: Status82
+    reason: str
+    """
+    Why the rule needs its documents read.
+    """
+
+
+class ComplianceRuleProposal(RootModel[ComplianceRuleProposal1 | ComplianceRuleProposal2]):
+    root: ComplianceRuleProposal1 | ComplianceRuleProposal2
+    """
+    What proposing a field check for a rule returns.
+    """
+
+
+class ComplianceRuleWithCheck(ComplianceRule):
+    mode: Mode9 | None = None
+    """
+    `heavy` the documents are read for each check; `light` its field check decides; `light_then_heavy` its field check decides what it can and the documents are read for the rest.
+    """
+    check: ComplianceRuleCheckView | None = None
+    light: ComplianceLightRecord | None = None
+
+
+class PartiesSectionPage(BaseModel):
+    total: int | None = None
+    offset: int | None = None
+    limit: int | None = None
+    data: list[Any] | None = None
+
+
+class Row5(Row1):
+    pass
+
+
+class PartiesPartyContract(BaseModel):
+    """
+    A contract row the party holds a role on.
+    """
+
+    row: Row5 | None = None
+    roles: list[PartiesRole] | None = None
+    """
+    This party's roles on the row.
+    """
+    others: list[Other] | None = None
+    """
+    The other parties' roles on the row.
+    """
+    view: PartiesContractView | None = None
+    issues: list[PartiesIssue] | None = None
+
+
+class PartiesPartyDocument(BaseModel):
+    document_id: UUID | None = None
+    filename: str | None = None
+    row_label: str | None = None
+    quotes: list[str] | None = None
+    """
+    The passages that support the party's roles.
+    """
+
+
+class Kind45(Enum):
+    former_name = "former_name"
+    name = "name"
+    role = "role"
+    link = "link"
+    decision = "decision"
+
+
+class PartiesHistoryEvent(BaseModel):
+    at: str | None = None
+    kind: Kind45 | None = None
+    source: str | None = None
+    """
+    Where the fact came from, when known (`crm` for the link).
+    """
+    params: dict[str, str] | None = None
+    """
+    The event's facts, for a screen to word.
+    """
+
+
+class State11(Enum):
+    """
+    `pick`: several entries fit and a person picks one of `candidates`.
+    """
+
+    linked = "linked"
+    none = "none"
+    pick = "pick"
+
+
+class Kind46(Enum):
+    company = "company"
+    contact = "contact"
+
+
+class How(Enum):
+    exact = "exact"
+    postcode = "postcode"
+    fuzzy = "fuzzy"
+    person = "person"
+    id = "id"
+
+
+class AddressChoice(Enum):
+    crm = "crm"
+    document = "document"
+
+
+class PartiesDirectoryLink(BaseModel):
+    """
+    A party's link to an entry of the workspace's CRM directory.
+    """
+
+    state: State11 | None = None
+    """
+    `pick`: several entries fit and a person picks one of `candidates`.
+    """
+    kind: Kind46 | None = None
+    external_id: str | None = None
+    how: How | None = None
+    candidates: list[str] | None = None
+    odd_address: bool | None = None
+    """
+    The directory's address differs clearly from the contract's.
+    """
+    address_choice: AddressChoice | None = None
+    at: AwareDatetime | None = None
+    by: str | None = None
+    """
+    `link` when the automatic linking set it.
+    """
+
+
+class Kind47(Enum):
+    alias = "alias"
+    former = "former"
+
+
+class PartiesName(BaseModel):
+    """
+    Another name of a party.
+    """
+
+    id: UUID | None = None
+    customer_id: UUID | None = None
+    party_id: UUID | None = None
+    name: str | None = None
+    name_key: str | None = None
+    kind: Kind47 | None = None
+    valid_to: date_aliased | None = None
+    source: str | None = None
+    """
+    What gave the name: crm, dynamics, document, merge, person or rule.
+    """
+    evidence: list[dict[str, Any]] | None = None
+    state: State | None = None
+    decided_by: str | None = None
+    decided_at: AwareDatetime | None = None
+    created_at: AwareDatetime | None = None
+
+
+class Status83(Enum):
+    loading = "loading"
+    active = "active"
+    replaced = "replaced"
+    failed = "failed"
+
+
+class PartiesDirectoryImport(BaseModel):
+    id: UUID | None = None
+    label: str | None = None
+    source: str | None = None
+    status: Status83 | None = None
+    error: str | None = None
+    counts: dict[str, Any] | None = None
+    """
+    Stored rows per kind (`company`, `contact`) and skipped rows per reason (`skipped`).
+    """
+    created_at: AwareDatetime | None = None
+    activated_at: AwareDatetime | None = None
+
+
+class Active1(BaseModel):
+    id: UUID | None = None
+    label: str | None = None
+    source: str | None = None
+    activated_at: AwareDatetime | None = None
+    companies: int | None = None
+    contacts: int | None = None
+
+
+class Status84(Enum):
+    loading = "loading"
+    failed = "failed"
+
+
+class Import1(BaseModel):
+    id: UUID | None = None
+    label: str | None = None
+    status: Status84 | None = None
+    error: str | None = None
+    created_at: AwareDatetime | None = None
+    counts: dict[str, Any] | None = None
+    stale: bool | None = None
+    """
+    A load cut off; it blocks nothing and can be deleted.
+    """
+
+
+class PartiesDirectoryStatus(BaseModel):
+    active: Active1 | None = None
+    imports: list[Import1] | None = None
+    """
+    Imports loading or failed.
+    """
+
+
+class PartiesDirectoryHit(BaseModel):
+    external_id: str | None = None
+    kind: Kind46 | None = None
+    display_name: str | None = None
+    company_name: str | None = None
+    street: str | None = None
+    postcode: str | None = None
+    town: str | None = None
+
+
+class AppRulesTemplateInput(BaseModel):
+    name: str = Field(..., pattern="^[a-z][a-z0-9_]{1,62}$")
+    """
+    The read's name
+    """
+    connection_id: UUID
+    """
+    The source connection the read runs on.
+    """
+    sql_text: str = Field(..., max_length=20000)
+    """
+    One read-only `SELECT` statement.
+    """
+    key_column: str = Field(..., max_length=120)
+    """
+    The column that identifies each record; must be one of `columns` when those are given.
+    """
+    columns: list[str] | None = Field(None, max_length=200)
+    """
+    The columns the read returns.
+    """
+    watermark_column: str | None = Field(None, max_length=120)
+    """
+    A column that orders records by change.
+    """
+    max_rows: int | None = Field(None, ge=1)
+    """
+    Most rows one run of the read returns; the deployment default when omitted.
+    """
+    feature_row: bool | None = None
+    """
+    True when the read returns one flat row per record
+    """
+    params_schema: dict[str, Any] | None = None
+    """
+    JSON Schema of the read's parameters.
+    """
+
+
+class State13(Enum):
+    pending = "pending"
+    approved = "approved"
+    revoked = "revoked"
+
+
+class AppRulesTemplate(BaseModel):
+    """
+    One data read a rule-finding app may run over a source connection once approved.
+    """
+
+    id: UUID | None = None
+    app_id: UUID | None = None
+    name: str | None = None
+    connection_id: UUID | None = None
+    sql_text: str | None = None
+    sql_hash: str | None = None
+    """
+    Hex SHA-256 of the statement; a changed statement is a new read and needs a new approval.
+    """
+    params_schema: dict[str, Any] | None = None
+    key_column: str | None = None
+    columns: list[str] | None = None
+    watermark_column: str | None = None
+    max_rows: int | None = None
+    feature_row: bool | None = None
+    state: State13 | None = None
+    proposed_by: str | None = None
+    proposed_in_round: UUID | None = None
+    approved_by: str | None = None
+    approved_at: AwareDatetime | None = None
+    created_at: AwareDatetime | None = None
+
+
+class Phase4(Enum):
+    """
+    `regrade` for a dry run.
+    """
+
+    discovery = "discovery"
+    hypothesis = "hypothesis"
+    reconcile = "reconcile"
+    regrade = "regrade"
+
+
+class AppRulesRoundStarted(BaseModel):
+    run_id: UUID | None = None
+    """
+    The round's id; read it with `GET .../mining/rounds/{runId}`.
+    """
+    status: str | None = None
+    """
+    The run's status.
+    """
+    dry_run: bool | None = None
+    phase: Phase4 | None = None
+    """
+    `regrade` for a dry run.
+    """
+    generation: int | None = None
+    """
+    The exploration generation the round counts against.
+    """
+    extra: bool | None = None
+    """
+    True when the round goes beyond the campaign's planned rounds.
+    """
+    idempotency_key: str | None = None
+
+
+class Phase5Enum(Enum):
+    discovery = "discovery"
+    hypothesis = "hypothesis"
+    reconcile = "reconcile"
+    regrade = "regrade"
+
+
+class Phase5(RootModel[Phase5Enum | None]):
+    root: Phase5Enum | None = None
+
+
+class Kind49(Enum):
+    external = "external"
+
+
+class Task(BaseModel):
+    """
+    The standing of the round's open decision task; null once the round ended.
+    """
+
+    status: str | None = None
+    claimed_by: str | None = None
+    claimed_label: str | None = None
+    lease_expires_at: AwareDatetime | None = None
+    sla_deadline_at: AwareDatetime | None = None
+    execution_epoch: int | None = None
+
+
+class Driver(BaseModel):
+    """
+    Present on a round driven by an external agent.
+    """
+
+    kind: Kind49 | None = None
+    task: Task | None = None
+    """
+    The standing of the round's open decision task; null once the round ended.
+    """
+
+
+class AppRulesRound(BaseModel):
+    """
+    One round of finding and checking rules.
+    """
+
+    model_config = ConfigDict(
+        extra="allow",
+    )
+    app_run_id: UUID | None = None
+    app_id: UUID | None = None
+    app_version: int | None = None
+    phase: Phase5 | None = None
+    generation: int | None = None
+    dry_run: bool | None = None
+    turns: int | None = None
+    """
+    Steps the round has taken.
+    """
+    budget: dict[str, Any] | None = None
+    """
+    The budget in force for the round.
+    """
+    counts: dict[str, Any] | None = None
+    """
+    Calls
+    """
+    est_cost_usd: str | None = None
+    """
+    The round's own cost estimate in USD
+    """
+    stop_reason: str | None = None
+    """
+    Why the round ended: `closed`, `max_turns`, `context_budget`, `time_budget`, `cost_budget`, `end_turn_without_close`, `refusal`, `stale`, `interrupted`, `paused`, `cancelled`, or `api_error:<detail>`. Null while running.
+    """
+    findings: list[UUID] | None = None
+    """
+    Findings the round recorded or touched.
+    """
+    hypotheses: list[UUID] | None = None
+    """
+    Candidate rules the round proposed or touched.
+    """
+    summary: str | None = None
+    exploration_state: str | None = None
+    """
+    Where the exploration stands as the round left it; the next round reads it.
+    """
+    reconciled: dict[str, Any] | None = None
+    """
+    Reconcile rounds only; the rules given and the outcome (`retire`, `refine`, `keep`) for each.
+    """
+    cancel_requested_at: AwareDatetime | None = None
+    started_at: AwareDatetime | None = None
+    ended_at: AwareDatetime | None = None
+    driver: Driver | None = None
+    """
+    Present on a round driven by an external agent.
+    """
+
+
+class Status85(Enum):
+    done = "done"
+    running = "running"
+
+
+class AppRulesToolCall(BaseModel):
+    call_id: UUID | None = None
+    status: Status85 | None = None
+    content: str | None = None
+    """
+    The action's answer
+    """
+    is_error: bool | None = None
+    """
+    True when the action answered with an error.
+    """
+    poll: str | None = None
+    """
+    The path to poll
+    """
+    state: str | None = None
+    """
+    The call's queue state while running.
+    """
+
+
+class AppRulesCampaignPhase(BaseModel):
+    planned: int | None = None
+    used: int | None = None
+    """
+    Rounds that ended having taken at least one step.
+    """
+    in_flight: int | None = None
+    """
+    Rounds running now; they reserve a slot.
+    """
+
+
+class Depth(Enum):
+    light = "light"
+    standard = "standard"
+    deep = "deep"
+
+
+class NextPhaseEnum(Enum):
+    """
+    The phase of the next live round; null once the campaign is complete.
+    """
+
+    discovery = "discovery"
+    hypothesis = "hypothesis"
+
+
+class NextPhase(RootModel[NextPhaseEnum | None]):
+    root: NextPhaseEnum | None = None
+    """
+    The phase of the next live round; null once the campaign is complete.
+    """
+
+
+class ExternalRounds(BaseModel):
+    """
+    Rounds driven by an external agent, counted apart from the plan.
+    """
+
+    ended: int | None = None
+    open: int | None = None
+
+
+class Cohort(BaseModel):
+    """
+    The records the rules are checked against, by label; null before the first refresh.
+    """
+
+    total: int | None = None
+    positive: int | None = None
+    censored: int | None = None
+    refreshed_at: AwareDatetime | None = None
+
+
+class AppRulesCampaign(BaseModel):
+    depth: Depth | None = None
+    generation: int | None = None
+    app_version: int | None = None
+    discovery: AppRulesCampaignPhase | None = None
+    hypothesis: AppRulesCampaignPhase | None = None
+    next_phase: NextPhase | None = None
+    """
+    The phase of the next live round; null once the campaign is complete.
+    """
+    complete: bool | None = None
+    external_rounds: ExternalRounds | None = None
+    """
+    Rounds driven by an external agent, counted apart from the plan.
+    """
+    cohort: Cohort | None = None
+    """
+    The records the rules are checked against, by label; null before the first refresh.
+    """
+
+
+class AppRulesTokenTotals(BaseModel):
+    input: int | None = None
+    output: int | None = None
+    cache_read: int | None = None
+    cache_write: int | None = None
+    total: int | None = None
+
+
+class Source18(Enum):
+    """
+    Whether the app sets it or the platform default applies.
+    """
+
+    app = "app"
+    platform = "platform"
+
+
+class AppRulesEffectiveCap(BaseModel):
+    value: float | None = None
+    """
+    The cap in USD.
+    """
+    source: Source18 | None = None
+    """
+    Whether the app sets it or the platform default applies.
+    """
+
+
+class AppRulesEffectiveSpendCaps(BaseModel):
+    per_round_usd: AppRulesEffectiveCap | None = None
+    per_generation_usd: AppRulesEffectiveCap | None = None
+    per_month_usd: AppRulesEffectiveCap | None = None
+
+
+class Tokens(BaseModel):
+    """
+    Usage in tokens.
+    """
+
+    today: AppRulesTokenTotals | None = None
+    month: AppRulesTokenTotals | None = None
+    generation: AppRulesTokenTotals | None = None
+
+
+class Remaining(BaseModel):
+    per_generation_usd: float | None = None
+    per_month_usd: float | None = None
+
+
+class AppRulesSpend(BaseModel):
+    """
+    The rounds' own spend estimates; today and this month in UTC.
+    """
+
+    tokens: Tokens | None = None
+    """
+    Usage in tokens.
+    """
+    today_usd: float | None = None
+    month_usd: float | None = None
+    generation_usd: float | None = None
+    live_rounds_total: int | None = None
+    dry_rounds_total: int | None = None
+    max_cost_usd_per_round: float | None = None
+    """
+    The effective per-round cap (also in `caps.per_round_usd`).
+    """
+    caps: AppRulesEffectiveSpendCaps | None = None
+    remaining: Remaining | None = None
+
+
+class AppRulesGuidanceNote(BaseModel):
+    id: UUID | None = None
+    text: str | None = None
+    created_by: str | None = None
+    created_at: AwareDatetime | None = None
+    delivered_turn: int | None = None
+    """
+    The round step that read the note; null while unread.
+    """
+
+
+class Status86(Enum):
+    hypothesis = "hypothesis"
+    proposal = "proposal"
+    verified = "verified"
+    stale = "stale"
+    refuted = "refuted"
+    retired = "retired"
+    superseded = "superseded"
+
+
+class Kind50(Enum):
+    rule = "rule"
+    mapping = "mapping"
+    identity = "identity"
+
+
+class Direction3(Enum):
+    necessary = "necessary"
+    sufficient = "sufficient"
+
+
+class TimingCheck(BaseModel):
+    verdict: str | None = None
+    basis: str | None = None
+
+
+class AppRulesHypothesisSummary(BaseModel):
+    id: UUID | None = None
+    status: Status86 | None = None
+    kind: Kind50 | None = None
+    subject_kind: str | None = None
+    direction: Direction3 | None = None
+    statement: str | None = None
+    supersedes: UUID | None = None
+    evaluated_at: AwareDatetime | None = None
+    evidence: dict[str, Any] | None = None
+    """
+    The latest check's counts and rates per label, lower confidence bound, how well it separates the labels, coverage, and contradictions.
+    """
+    qualified_by_ids: list[UUID] | None = None
+    """
+    Findings that bound the claim without refuting it.
+    """
+    timing_check: TimingCheck | None = None
+    folds_recorded: bool | None = None
+    """
+    Whether a cross-sample check is recorded.
+    """
+
+
+class QualifiedByItem(BaseModel):
+    finding_id: UUID | None = None
+    statement: str | None = None
+    at: AwareDatetime | None = None
+
+
+class ContradictingItem(BaseModel):
+    subject: str | None = None
+    detail: str | None = None
+    label: str | None = None
+
+
+class AppRulesHypothesis(BaseModel):
+    """
+    One candidate rule in full.
+    """
+
+    model_config = ConfigDict(
+        extra="allow",
+    )
+    id: UUID | None = None
+    app_id: UUID | None = None
+    app_version: int | None = None
+    round_id: UUID | None = None
+    statement: str | None = None
+    falsifier: str | None = None
+    """
+    What would prove the rule wrong.
+    """
+    direction: Direction3 | None = None
+    kind: Kind50 | None = None
+    status: Status86 | None = None
+    evidence: dict[str, Any] | None = None
+    supersedes: UUID | None = None
+    notes: str | None = None
+    stale_reason: str | None = None
+    qualified_by: list[QualifiedByItem] | None = None
+    evaluated_at: AwareDatetime | None = None
+    created_at: AwareDatetime | None = None
+    contradicting: list[ContradictingItem] | None = None
+    """
+    Up to 50 records from the latest check that contradict the rule (only on the read of one candidate rule).
+    """
+
+
+class WithOutcome(BaseModel):
+    """
+    Records that have the outcome, and how many the rule held on.
+    """
+
+    held: int | None = None
+    of: int | None = None
+    rate: float | None = None
+    wilson_low: float | None = None
+
+
+class WithoutOutcome(BaseModel):
+    """
+    Records without the outcome (yet), and how many already meet the rule.
+    """
+
+    held: int | None = None
+    of: int | None = None
+    rate: float | None = None
+
+
+class Counterexample(BaseModel):
+    subject: str | None = None
+    detail: str | None = None
+
+
+class Evidence2(BaseModel):
+    with_outcome: WithOutcome | None = None
+    """
+    Records that have the outcome, and how many the rule held on.
+    """
+    without_outcome: WithoutOutcome | None = None
+    """
+    Records without the outcome (yet), and how many already meet the rule.
+    """
+    contradictions: int | None = None
+    counterexamples: list[Counterexample] | None = Field(None, max_length=10)
+    discrimination: float | None = Field(None, ge=0.0, le=1.0)
+    """
+    How much the rule separates the two groups.
+    """
+    discriminating: bool | None = None
+    note: str | None = None
+
+
+class TimingEnum(Enum):
+    pass_ = "pass"
+    fail = "fail"
+    mixed = "mixed"
+    unprovable = "unprovable"
+    unrecorded = "unrecorded"
+
+
+class Timing(RootModel[TimingEnum | None]):
+    root: TimingEnum | None = None
+
+
+class Checks1(BaseModel):
+    timing: Timing | None = None
+    basis: str | None = None
+    folds: bool | None = None
+
+
+class Candidate1(BaseModel):
+    """
+    The candidate the rule became on the target app's approval queue.
+    """
+
+    id: UUID | None = None
+    state: str | None = None
+    promoted_version: int | None = None
+    target_app_id: UUID | None = None
+    created_at: AwareDatetime | None = None
+    updated_at: AwareDatetime | None = None
+
+
+class Approvable(Enum):
+    ok = "ok"
+    not_verified = "not_verified"
+    not_discriminating = "not_discriminating"
+    not_sent = "not_sent"
+    already_approved = "already_approved"
+    dismissed = "dismissed"
+
+
+class Status89(Enum):
+    pending = "pending"
+    measured = "measured"
+    not_measurable = "not_measurable"
+    failed = "failed"
+
+
+class Impact3(BaseModel):
+    """
+    The rule's measured effect on the target app's benchmark; null when the objective names no target.
+    """
+
+    status: Status89 | None = None
+    reason: str | None = None
+    stale: bool | None = None
+    measured_at: AwareDatetime | None = None
+    result: dict[str, Any] | None = None
+
+
+class AppRulesRule(BaseModel):
+    """
+    One rule as a person reads it.
+    """
+
+    model_config = ConfigDict(
+        extra="allow",
+    )
+    id: UUID | None = None
+    statement: str | None = None
+    direction: Direction3 | None = None
+    status: Status86 | None = None
+    found_in_version: int | None = None
+    found_in_round: UUID | None = None
+    created_at: AwareDatetime | None = None
+    last_checked_at: AwareDatetime | None = None
+    falsifier: str | None = None
+    evidence: Evidence2 | None = None
+    checks: Checks1 | None = None
+    caveat: str | None = None
+    notes: str | None = None
+    qualified_by: list[QualifiedByItem] | None = None
+    stale_reason: str | None = None
+    supersedes: UUID | None = None
+    superseded_by: UUID | None = None
+    candidate: Candidate1 | None = None
+    """
+    The candidate the rule became on the target app's approval queue.
+    """
+    lapsed: dict[str, Any] | None = None
+    """
+    Set while the open candidate waits on evidence that no longer supports it.
+    """
+    approvable: Approvable | None = None
+    universal: bool | None = None
+    """
+    True when the rule holds on records with and without the outcome alike.
+    """
+    impact: Impact3 | None = None
+    """
+    The rule's measured effect on the target app's benchmark; null when the objective names no target.
+    """
+    dismissable: bool | None = None
+
+
+class Tier4(Enum):
+    result = "result"
+    supporting = "supporting"
+    procedural = "procedural"
+
+
+class Kind52(Enum):
+    timing = "timing"
+    coverage = "coverage"
+    agreement = "agreement"
+    negative = "negative"
+    data_caveat = "data-caveat"
+
+
+class Grain4(Enum):
+    subject = "subject"
+    document = "document"
+    run = "run"
+    pair = "pair"
+    other = "other"
+
+
+class Status90(Enum):
+    active = "active"
+    stale = "stale"
+    superseded = "superseded"
+    retracted = "retracted"
+
+
+class AppRulesFinding(BaseModel):
+    """
+    A measured fact about the process that is not a rule.
+    """
+
+    model_config = ConfigDict(
+        extra="allow",
+    )
+    id: UUID | None = None
+    app_id: UUID | None = None
+    round_id: UUID | None = None
+    statement: str | None = None
+    headline: str | None = None
+    """
+    The reading in one line with its one number.
+    """
+    tier: Tier4 | None = None
+    kind: Kind52 | None = None
+    grain: Grain4 | None = None
+    population: str | None = None
+    clock: str | None = None
+    tags: list[str] | None = None
+    used_by_hypotheses: list[UUID] | None = None
+    supersedes: UUID | None = None
+    status: Status90 | None = None
+    notes: str | None = None
+    created_at: AwareDatetime | None = None
+    value: dict[str, Any] | None = None
+    """
+    The latest measured value.
+    """
+    measured_at: AwareDatetime | None = None
+
+
+class Measurement(BaseModel):
+    id: UUID | None = None
+    round_id: UUID | None = None
+    measured_at: AwareDatetime | None = None
+    value: dict[str, Any] | None = None
+
+
+class AppRulesFindingDetail(AppRulesFinding):
+    measurements: list[Measurement] | None = None
+    """
+    Every measurement of the finding, newest first.
+    """
+
+
+class Status91(Enum):
+    """
+    `retracted` needs `notes` saying why.
+    """
+
+    active = "active"
+    stale = "stale"
+    superseded = "superseded"
+    retracted = "retracted"
+
+
+class AppRulesFindingPatch(BaseModel):
+    status: Status91 | None = None
+    """
+    `retracted` needs `notes` saying why.
+    """
+    tier: Tier4 | None = None
+    headline: str | None = Field(None, max_length=1000)
+    """
+    At most 200 characters are accepted.
+    """
+    statement: str | None = Field(None, max_length=4000)
+    """
+    At most 600 characters are accepted; the old wording is kept in the notes.
+    """
+    notes: str | None = Field(None, max_length=8000)
+    """
+    Appended to the existing notes.
+    """
+    supersedes: UUID | None = None
+    """
+    A finding of this app this one replaces; null clears the link.
+    """
+
+
+class SpecDraft(BaseModel):
+    spec_id: UUID | None = None
+    name: str | None = None
+    description: str | None = None
+    schema_id: UUID | None = None
+    """
+    The schema the Spec runs on; null until first published.
+    """
+    revision: int | None = None
+    """
+    Send it back on PUT /v1/specs/{id}/draft.
+    """
+    updated_at: AwareDatetime | None = None
+    published_version: int | None = None
+    has_unpublished_changes: bool | None = None
+    doc: dict[str, Any] | None = None
+    """
+    The full Spec document.
+    """
+    links: dict[str, Any] | None = None
+
+
+class Severity7(Enum):
+    error = "error"
+    warning = "warning"
+    info = "info"
+
+
+class SpecCheckFinding(BaseModel):
+    severity: Severity7 | None = None
+    code: str | None = None
+    message: str | None = None
+    path: str | None = None
+    field_id: str | None = None
+    stage_id: str | None = None
+
+
+class SpecPublishRequest(BaseModel):
+    acknowledge_issues: bool | None = None
+    """
+    Proceed over the issues a previous attempt listed.
+    """
+    expected_draft_revision: int | None = Field(None, ge=0)
+    """
+    The draft revision you reviewed; a mismatch is a 409.
+    """
+
+
+class SpecPublishResult(BaseModel):
+    spec_id: UUID | None = None
+    version: int | None = None
+    content_hash: str | None = None
+    schema_id: UUID | None = None
+    """
+    The schema new runs use: pass it as `spec_id` to POST /v1/run, or as `schema_id` to POST /v1/pipelines.
+    """
+    active: bool | None = None
+    """
+    New runs use this version now.
+    """
+    activation_pending: bool | None = None
+    """
+    Published
+    """
+    issues: list[dict[str, Any]] | None = None
+    note: str | None = None
+    links: dict[str, Any] | None = None
+
+
+class SpecShare(BaseModel):
+    spec_id: UUID | None = None
+    shared: bool | None = None
+    url: str | None = None
+
+
+class Status92(Enum):
+    active = "active"
+    revoked = "revoked"
+
+
+class SyncStatus(Enum):
+    idle = "idle"
+    queued = "queued"
+    syncing = "syncing"
+    error = "error"
+
+
+class SyncInterval(Enum):
+    off = "off"
+    hourly = "hourly"
+    daily = "daily"
+    weekly = "weekly"
+    every_minute = "every_minute"
+
+
+class SourceConnection(BaseModel):
+    id: UUID
+    customer_id: UUID | None = None
+    type: str
+    """
+    Connector type, e.g. `s3`, `gmail`, `google_drive`, `sql`.
+    """
+    status: Status92
+    name: str
+    config: dict[str, Any] | None = None
+    """
+    Connector settings.
+    """
+    sync_status: SyncStatus | None = None
+    sync_error: str | None = None
+    last_synced_at: AwareDatetime | None = None
+    sync_interval: SyncInterval | None = None
+    sync_scope: dict[str, Any] | None = None
+    document_count: int | None = None
+    connected_by: UUID | None = None
+    """
+    The person who connected it.
+    """
+    created_at: AwareDatetime | None = None
+    updated_at: AwareDatetime | None = None
+
+
+class ConnectedBy(BaseModel):
+    """
+    The person who connected it.
+    """
+
+    user_id: UUID | None = None
+    display_name: str | None = None
+
+
+class Sync(BaseModel):
+    interval: str | None = None
+    status: str | None = None
+    last_synced_at: AwareDatetime | None = None
+    sync_error: str | None = None
+    scope: dict[str, Any] | None = None
+    scope_summary: str | None = None
+    supported: bool | None = None
+    """
+    Whether the connector supports scheduled sync.
+    """
+
+
+class SourceConnectionSummary(SourceConnection):
+    """
+    A connection as the list answers it: the connection without its credentials, plus who connected it, whether a visibility rule restricts it, and its sync state.
+    """
+
+    connected_by: ConnectedBy | None = None
+    """
+    The person who connected it.
+    """
+    restricted: bool | None = None
+    """
+    Whether a visibility rule restricts the connection.
+    """
+    sync: Sync | None = None
+
+
+class SourceSyncSettings(BaseModel):
+    interval: SyncInterval | None = None
+    status: SyncStatus | None = None
+    last_synced_at: AwareDatetime | None = None
+    sync_error: str | None = None
+    scope: dict[str, Any] | None = None
+    """
+    What the connection watches; its `type` names the connector and `entries` the folders, labels, pages or prefixes.
+    """
+    scope_summary: str | None = None
+    supported: bool | None = None
+    """
+    Whether the connector supports scheduled sync.
+    """
+    backfill_pending: bool | None = None
+    """
+    Whether a read of what is already in scope is still to come.
+    """
+
+
+class SourceSyncSettingsUpdate(BaseModel):
+    interval: SyncInterval | None = None
+    scope: dict[str, Any] | None = None
+    """
+    What to watch: `{ "type": <connector>, "entries": [...] }`, e.g. Google Drive folders, Gmail labels, Notion pages, S3 or Azure prefixes.
+    """
+    backfill_on_init: bool | None = None
+    """
+    Also bring in what is already in scope on the next sync, then only what changes.
+    """
+
+
+class Window(Enum):
+    """
+    How far back the first read goes.
+    """
+
+    field_1d = "1d"
+    field_7d = "7d"
+    field_30d = "30d"
+    field_3m = "3m"
+    field_6m = "6m"
+    field_12m = "12m"
+    all = "all"
+
+
+class FileKind(Enum):
+    documents = "documents"
+    spreadsheets = "spreadsheets"
+    presentations = "presentations"
+    images = "images"
+    mail = "mail"
+    text = "text"
+    other = "other"
+
+
+class Family1(Enum):
+    """
+    What the source holds; decides which settings apply.
+    """
+
+    files = "files"
+    mail = "mail"
+    meetings = "meetings"
+    chat = "chat"
+
+
+class SourceIntakeSettings(BaseModel):
+    auto_sync: bool | None = None
+    """
+    Whether it keeps itself up to date.
+    """
+    window: Window | None = None
+    """
+    How far back the first read goes.
+    """
+    skip_noise: bool | None = None
+    """
+    Mail: newsletters, advertising, notifications and social mail are kept but not processed. Chat: posts by apps are left out.
+    """
+    file_kinds: list[FileKind] | None = None
+    """
+    Only these kinds are brought in; null for every kind.
+    """
+    skip_system_files: bool | None = None
+    """
+    Lock files and temporary files are left out.
+    """
+    max_file_mb: int | None = None
+    """
+    Anything larger is left out; null for no limit of its own.
+    """
+    skip_empty_meetings: bool | None = None
+    """
+    Meetings: a note with no transcript and almost no text is left out.
+    """
+    family: Family1 | None = None
+    """
+    What the source holds; decides which settings apply.
+    """
+    sorts_mail: bool | None = None
+    """
+    Whether `skip_noise` applies to mail here.
+    """
+    has_scope: bool | None = None
+    """
+    Whether something is chosen to watch.
+    """
+    backfill_pending: bool | None = None
+    """
+    Whether a read of what is already there is still to come or under way.
+    """
+
+
+class Window1(Enum):
+    field_1d = "1d"
+    field_7d = "7d"
+    field_30d = "30d"
+    field_3m = "3m"
+    field_6m = "6m"
+    field_12m = "12m"
+    all = "all"
+
+
+class SourceIntakeUpdate(BaseModel):
+    auto_sync: bool | None = None
+    """
+    Keep up by itself, or stop.
+    """
+    window: Window1 | None = None
+    skip_noise: bool | None = None
+    file_kinds: list[FileKind] | None = None
+    skip_system_files: bool | None = None
+    max_file_mb: int | None = Field(None, ge=1, le=2000)
+    skip_empty_meetings: bool | None = None
+
+
+class File(BaseModel):
+    id: str | None = None
+    name: str | None = None
+    mime_type: str | None = Field(None, alias="mimeType")
+    size: int | None = None
+    modified_time: str | None = Field(None, alias="modifiedTime")
+    icon_link: str | None = Field(None, alias="iconLink")
+    is_folder: bool | None = Field(None, alias="isFolder")
+    already_imported: bool | None = Field(None, alias="alreadyImported")
+
+
+class SourceBrowseResult(BaseModel):
+    files: list[File] | None = None
+    next_page_token: str | None = Field(None, alias="nextPageToken")
+    """
+    Pass as `page_token` for the next page; null on the last.
+    """
+
+
+class Error3(BaseModel):
+    file_id: str | None = Field(None, alias="fileId")
+    error: str | None = None
+    """
+    The raw failure message.
+    """
+    reason: str | None = None
+    """
+    Why the file could not be imported, in words for a person.
+    """
+
+
+class SourceImportResult(BaseModel):
+    imported: list[str] | None = None
+    """
+    Document ids created.
+    """
+    skipped: list[str] | None = None
+    """
+    File ids already imported.
+    """
+    errors: list[Error3] | None = None
+
+
+class Status94(Enum):
+    """
+    `completed` also when some items failed (see `failed` and `failures`); `failed` when the run itself stopped (see `error`).
+
+    """
+
+    queued = "queued"
+    running = "running"
+    completed = "completed"
+    failed = "failed"
+
+
+class Failure(BaseModel):
+    item_id: str | None = None
+    """
+    The requested item (a file or folder id).
+    """
+    file_id: str | None = None
+    """
+    The file inside a requested folder, when the failure is that file's.
+    """
+    name: str | None = None
+    reason: str | None = None
+    """
+    Why, in words for a person.
+    """
+
+
+class SourceImportRun(BaseModel):
+    """
+    One import carried out in the background. Counts are in requested items (a folder is one item however many files it holds): `requested = imported + skipped + empty + failed + pending`.
+
+    """
+
+    id: UUID | None = None
+    source_connection_id: UUID | None = None
+    status: Status94 | None = None
+    """
+    `completed` also when some items failed (see `failed` and `failures`); `failed` when the run itself stopped (see `error`).
+
+    """
+    running: bool | None = None
+    """
+    True while the run is queued or being worked on.
+    """
+    requested: int | None = None
+    """
+    Items asked for.
+    """
+    imported: int | None = None
+    """
+    Items brought into the workspace by this run.
+    """
+    skipped: int | None = None
+    """
+    Items that were in the workspace already; nothing was imported twice.
+    """
+    empty: int | None = None
+    """
+    Folders that held nothing to import.
+    """
+    failed: int | None = None
+    pending: int | None = None
+    """
+    Items not worked on yet (or never, when the run itself failed).
+    """
+    error: str | None = None
+    """
+    Why the run as a whole stopped, when it did.
+    """
+    created_at: AwareDatetime | None = None
+    started_at: AwareDatetime | None = None
+    finished_at: AwareDatetime | None = None
+    failures: list[Failure] | None = None
+    """
+    On the single-run read. What could not be imported.
+    """
+    failures_truncated: bool | None = None
+    """
+    True when more failures exist than `failures` names; `failed` is always exact.
+    """
+
+
+class SourceImport(BaseModel):
+    id: UUID | None = None
+    source_connection_id: UUID | None = None
+    document_id: UUID | None = None
+    provider_file_id: str | None = None
+    provider_file_name: str | None = None
+    provider_mime_type: str | None = None
+    provider_modified_at: AwareDatetime | None = None
+    file_size_bytes: int | None = None
+    status: str | None = None
+    error_message: str | None = None
+    imported_at: AwareDatetime | None = None
+    last_synced_at: AwareDatetime | None = None
+
+
+class SqlSavedQuery(BaseModel):
+    id: UUID | None = None
+    source_connection_id: UUID | None = None
+    name: str | None = None
+    description: str | None = None
+    sql_text: str | None = None
+    created_at: AwareDatetime | None = None
+    updated_at: AwareDatetime | None = None
+
+
+class Column3(BaseModel):
+    name: str | None = None
+    db_type: str | None = None
+
+
+class SqlQueryPreview(BaseModel):
+    columns: list[Column3] | None = None
+    rows: list[list[Any]] | None = None
+    truncated: bool | None = None
+    """
+    Whether more rows exist than were returned.
+    """
+
+
+class SourceKey(BaseModel):
+    id: UUID | None = None
+    name: str | None = None
+    masked_prefix: str | None = None
+    """
+    The first characters of the key, e.g. `tlnc_live_ab...`.
+    """
+    scopes: list[str] | None = None
+    is_active: bool | None = None
+    last_used_at: AwareDatetime | None = None
+    usage_count: int | None = None
+    created_at: AwareDatetime | None = None
+    revoked_at: AwareDatetime | None = None
+    expires_at: AwareDatetime | None = None
+
+
+class Links43(BaseModel):
+    keys: str | None = None
+
+
+class SourceKeyMinted(BaseModel):
+    key: SourceKey
+    api_key: str
+    """
+    The raw key. Returned only here; store it now.
+    """
+    endpoint_url: AnyUrl | None = None
+    """
+    Where the key sends files (`/v1/ingest`).
+    """
+    warning: str | None = None
+    links: Links43 | None = None
+
+
+class Kind53(Enum):
+    """
+    A source brings documents in; a destination receives delivered rows.
+    """
+
+    source = "source"
+    destination = "destination"
+
+
+class Method3(Enum):
+    """
+    Connected through a browser sign-in, or with credentials sent once.
+    """
+
+    authorize = "authorize"
+    credentials = "credentials"
+
+
+class ConnectPermission(Enum):
+    """
+    The workspace permission connecting it needs.
+    """
+
+    ingest = "ingest"
+    integrations = "integrations"
+
+
+class Connect(BaseModel):
+    method: Method2 | None = None
+    path: str | None = None
+    """
+    The call that connects it.
+    """
+
+
+class IntegrationConnector(BaseModel):
+    connector: str
+    """
+    Slug used in `/v1/integrations/{connector}/authorize`.
+    """
+    name: str
+    kind: Kind53
+    """
+    A source brings documents in; a destination receives delivered rows.
+    """
+    method: Method3
+    """
+    Connected through a browser sign-in, or with credentials sent once.
+    """
+    personal: bool
+    """
+    One person's own account: only that person manages it and reads from it.
+    """
+    connect_permission: ConnectPermission
+    """
+    The workspace permission connecting it needs.
+    """
+    available: bool
+    """
+    Whether this deployment offers it.
+    """
+    connect: Connect
+
+
+class Object(Enum):
+    integration_authorization = "integration_authorization"
+
+
+class Kind54(Enum):
+    source = "source"
+    destination = "destination"
+
+
+class Status95(Enum):
+    """
+    `pending` until the person finishes or abandons the sign-in.
+    """
+
+    pending = "pending"
+    connected = "connected"
+    failed = "failed"
+    expired = "expired"
+    cancelled = "cancelled"
+
+
+class Account1(BaseModel):
+    """
+    The provider account that signed in.
+    """
+
+    email: str | None = None
+
+
+class Error4(BaseModel):
+    """
+    Why it failed; set when `failed` only.
+    """
+
+    code: str | None = None
+    message: str | None = None
+
+
+class Links44(BaseModel):
+    self: str | None = None
+    source: str | None = None
+    """
+    The connected source, once connected.
+    """
+    create_destination: str | None = None
+    """
+    Google Sheets: where to make the destination, once connected.
+    """
+
+
+class IntegrationAuthorization(BaseModel):
+    id: UUID
+    object: Object
+    connector: str
+    kind: Kind54
+    status: Status95
+    """
+    `pending` until the person finishes or abandons the sign-in.
+    """
+    authorize_url: AnyUrl | None = None
+    """
+    The Talonic page the person opens to confirm and sign in; set while `pending` only.
+    """
+    expires_at: AwareDatetime
+    """
+    30 minutes after the handoff started.
+    """
+    created_at: AwareDatetime | None = None
+    completed_at: AwareDatetime | None = None
+    connection_id: UUID | None = None
+    """
+    The source connection, once connected.
+    """
+    destination_id: UUID | None = None
+    """
+    Google Sheets: the destination made from this sign-in.
+    """
+    account: Account1 | None = None
+    """
+    The provider account that signed in.
+    """
+    error: Error4 | None = None
+    """
+    Why it failed; set when `failed` only.
+    """
+    links: Links44
+
+
+class PrincipalType(Enum):
+    person = "person"
+    role = "role"
+    group = "group"
+    process = "process"
+    app = "app"
+    agent = "agent"
+    everyone = "everyone"
+
+
+class Verb(Enum):
+    read = "read"
+    write = "write"
+    trigger = "trigger"
+
+
+class IntegrationGrant(BaseModel):
+    principal_type: PrincipalType
+    principal_id: str | None = Field(None, max_length=100)
+    """
+    Who, for the principal type (empty for `everyone`).
+    """
+    verb: Verb
+    operations: list[str] | None = Field(None, max_length=100)
+    """
+    Only these operations; every operation when left out.
+    """
+
+
+class CaseTemplateDocumentType(BaseModel):
+    doc_type_name: str = Field(..., examples=["Invoice"], max_length=200)
+    doc_type_id: UUID | None = None
+    required: bool | None = None
+    """
+    A case is incomplete without this type.
+    """
+
+
+class CaseTemplateLinkKey(BaseModel):
+    canonical_name: str = Field(..., examples=["order_number"], max_length=200)
+    category: str = Field(..., max_length=100)
+
+
+class CaseTemplateUpdate(BaseModel):
+    name: str | None = Field(None, max_length=200)
+    description: str | None = Field(None, max_length=2000)
+    expected_document_types: list[CaseTemplateDocumentType] | None = Field(None, max_length=100)
+    link_key_requirements: list[CaseTemplateLinkKey] | None = Field(None, max_length=50)
+    match_threshold: float | None = Field(None, ge=0.0, le=1.0)
+    """
+    Share of the expected types a case must contain to match.
+    """
+
+
+class CaseTerminology(BaseModel):
+    singular: str = Field(..., examples=["Shipment"], max_length=40, min_length=1)
+    plural: str = Field(..., examples=["Shipments"], max_length=40, min_length=1)
+
+
+class TargetType3(Enum):
+    run = "run"
+    documents = "documents"
+
+
+class MatchingConfigPatchRequest(BaseModel):
+    """
+    Fields to change; omitted fields keep their value.
+    """
+
+    name: str | None = Field(None, max_length=200, min_length=1)
+    target_type: TargetType3 | None = None
+    target_value: dict[str, Any] | None = None
+    """
+    `{ "run_id": "<uuid>" }` or `{ "document_ids": ["<uuid>", ...] }` (at most 20,000 ids).
+    """
+    reference_data_id: UUID | None = None
+    """
+    Reference table to match against; null unlinks it.
+    """
+    field_mappings: list[dict[str, Any]] | None = None
+    threshold: float | None = Field(None, ge=0.0, le=1.0)
+
+
+class Column4(BaseModel):
+    name: str = Field(..., max_length=256)
+    type: str | None = Field(None, max_length=64)
+    nullable: bool | None = None
+
+
+class Table(BaseModel):
+    id: str | None = Field(None, max_length=256)
+    """
+    The table's id in the Spec
+    """
+    name: str = Field(..., max_length=256, min_length=1)
+    columns: list[Column4] | None = None
+    rows: list[dict[str, Any]] = Field(..., max_length=100000)
+    row_count: int | None = None
+    truncated: bool | None = None
+    """
+    A truncated table is skipped
+    """
+
+
+class OverwriteItem(ExcludeTable):
+    pass
+
+
+class ReferenceBundleImportRequest(BaseModel):
+    tables: list[Table] = Field(..., max_length=50)
+    dry_run: bool | None = Field(None, alias="dryRun")
+    overwrite_all: bool | None = Field(None, alias="overwriteAll")
+    overwrite: list[OverwriteItem] | None = Field(None, max_length=50)
+
+
+class Status96(Enum):
+    create = "create"
+    overwrite = "overwrite"
+    conflict = "conflict"
+    skipped_truncated = "skipped_truncated"
+    skipped_empty = "skipped_empty"
+
+
+class ConflictKind(Enum):
+    reimport = "reimport"
+    name_collision = "name_collision"
+
+
+class Existing(BaseModel):
+    id: UUID | None = None
+    name: str | None = None
+    row_count: int | None = None
+
+
+class Outcome2(BaseModel):
+    source_id: str | None = None
+    name: str | None = None
+    target_id: UUID | None = None
+    """
+    The new or replaced reference table; null for a conflict or a skip.
+    """
+    status: Status96 | None = None
+    conflict_kind: ConflictKind | None = None
+    existing: Existing | None = None
+    applied: bool | None = None
+    rows_written: int | None = None
+
+
+class ReferenceBundleImportResult(BaseModel):
+    outcomes: list[Outcome2]
+    id_map: dict[str, UUID]
+
+
+class Channel(Enum):
+    """
+    Where the row entered or left the thread.
+    """
+
+    web = "web"
+    slack = "slack"
+    system = "system"
+    api = "api"
+
+
+class Actor(Enum):
+    user = "user"
+    agent = "agent"
+    system = "system"
+
+
+class Kind55(Enum):
+    message = "message"
+    reaction = "reaction"
+    status = "status"
+    approval = "approval"
+    trigger = "trigger"
+    page = "page"
+    sheet = "sheet"
+    step = "step"
+
+
+class ThreadEvent(BaseModel):
+    """
+    One row of your thread.
+    """
+
+    id: UUID | None = None
+    seq: int | None = None
+    """
+    Position in the thread; use it as the cursor.
+    """
+    cycle_id: UUID | None = Field(None, alias="cycleId")
+    """
+    The exchange this row belongs to.
+    """
+    channel: Channel | None = None
+    """
+    Where the row entered or left the thread.
+    """
+    actor: Actor | None = None
+    kind: Kind55 | None = None
+    body: str | None = None
+    meta: dict[str, Any] | None = None
+    """
+    For an `approval` card, `approvalId` and, for a draft, `draftId`, `draftVersion`, `payloadHash`, `draftKind`. For a `step` (a page of Talonic opened for something only you can do there), `path` and `title`.
+    """
+    reply_to: UUID | None = Field(None, alias="replyTo")
+    created_at: AwareDatetime | None = Field(None, alias="createdAt")
+
+
+class SourceRecordRolePerson(BaseModel):
+    id: UUID
+    name: str | None = None
+    email: str | None = None
+
+
+class ThreadState(BaseModel):
+    enabled: bool | None = None
+    """
+    False when the thread is not available to you.
+    """
+    events: list[ThreadEvent] | None = None
+    cursor: int | None = None
+    has_older: bool | None = None
+    """
+    True when the conversation goes further back than this page.
+    """
+
+
+class Page2(BaseModel):
+    path: str = Field(..., max_length=120)
+    process_id: UUID | None = None
+    step_id: str | None = Field(None, max_length=64)
+
+
+class ThreadMessageInput(BaseModel):
+    text: str = Field(..., max_length=8000, min_length=1)
+    tz: str | None = Field(None, max_length=64)
+    """
+    Your IANA time zone
+    """
+    reply_to: UUID | None = None
+    """
+    The card event this message answers; a typed yes then decides that card.
+    """
+    page: Page2 | None = None
+
+
+class Kind56(Enum):
+    """
+    An email
+    """
+
+    message = "message"
+    process = "process"
+    share = "share"
+
+
+class ThreadDraft(BaseModel):
+    approval_id: UUID | None = None
+    draft_id: UUID | None = None
+    draft_version: int | None = None
+    payload_hash: str | None = None
+    """
+    Fingerprint of exactly what the card shows.
+    """
+    kind: Kind56 | None = None
+    """
+    An email
+    """
+    shown: str | None = None
+    """
+    The card as shown to you.
+    """
+
+
+class ThreadDraftDecision(BaseModel):
+    approved: bool
+    draft_id: UUID
+    draft_version: int = Field(..., ge=1)
+    payload_hash: str = Field(..., pattern="^[0-9a-f]{64}$")
+
+
+class Outcome3(Enum):
+    done = "done"
+    failed = "failed"
+    uncertain = "uncertain"
+    declined = "declined"
+    stale = "stale"
+    expired = "expired"
+    running = "running"
+
+
+class ThreadDraftOutcome(BaseModel):
+    outcome: Outcome3 | None = None
+    line: str | None = None
+    """
+    One sentence about what happened.
+    """
+    replayed: bool | None = None
+    """
+    True when this repeats an earlier decision; nothing was carried out again.
+    """
+    current: dict[str, Any] | None = None
+    """
+    On `stale`
+    """
 
 
 class AppManifest(BaseModel):
@@ -13337,7 +17536,7 @@ class AgentTaskMetadata(BaseModel):
     """
     stage_id: str
     phase_index: int = Field(..., ge=0)
-    status: Status5
+    status: Status6
     execution_epoch: int = Field(..., ge=0)
     claimed_at: AwareDatetime | None = None
     lease_expires_at: AwareDatetime | None = None
@@ -13361,7 +17560,7 @@ class AgentTaskPayload(AgentTaskMetadata):
 class DecisionTaskPackageDescriptor(BaseModel):
     package_kind: PackageKind | None = None
     """
-    `records` for a frozen input package; `mining_round` when the task stands for a mining round driven from outside, whose package is one record carrying the prompts the hosted model would have seen (record_count 1).
+    `records` for a frozen input package; `mining_round` when the task stands for a mining round driven from outside, whose package is one record carrying the instructions the hosted reader would have seen (record_count 1).
     """
     record_count: int = Field(..., ge=0)
     """
@@ -13398,7 +17597,7 @@ class BindingResolutionRequest(BaseModel):
     targets: list[BindingResolutionTarget] = Field(..., max_length=100, min_length=1)
     allow_llm: bool | None = False
     """
-    Permit the ladder's LLM synthesis rung for targets nothing cheaper satisfied. Where the deployment has no LLM configured the ladder simply stops after corpus mining.
+    Permit the ladder's assisted synthesis rung for targets nothing cheaper satisfied. Where the deployment has assisted synthesis disabled the ladder simply stops after corpus mining.
 
     """
     min_trust: MinTrust | None = "inferred"
@@ -13413,10 +17612,10 @@ class BindingPlanBinding(BaseModel):
     The stored candidate plan. Null only for a plan not yet persisted.
     """
     trust: Trust
-    status: Status7
+    status: Status8
     ladder: Ladder
     """
-    Rung that produced the plan: memo, name retrieval, corpus mining, LLM synthesis.
+    Rung that produced the plan: memo, name retrieval, corpus mining, assisted synthesis.
     """
     evidence: BindingPlanEvidence | None
     """
@@ -13436,7 +17635,7 @@ class BindingPlanBinding(BaseModel):
 class ExtractSyncResponse(BaseModel):
     extraction_id: UUID = Field(..., examples=["d1a2b3c4-5678-9abc-def0-1234567890ab"])
     request_id: str = Field(..., examples=["req_x7y8z9a0b1c2d3e4"])
-    status: Status9 = Field(..., examples=["complete"])
+    status: Status10 = Field(..., examples=["complete"])
     document: ExtractDocumentSummary
     data: dict[str, Any] = Field(
         ...,
@@ -13536,7 +17735,7 @@ class BenchmarkDetailResponse(BenchmarkResponse):
 
 class LatestDelta(BaseModel):
     id: UUID | None = None
-    status: Status27 | None = None
+    status: Status28 | None = None
     """
     `complete` = the capture finished and these counts are final. `partial` = the capture is unfinished, so the counts are a FLOOR — an all-zero partial delta means "not counted yet", never "nothing changed".
 
@@ -13576,7 +17775,7 @@ class Delta(BaseModel):
     from_snapshot_id: UUID | None = None
     to_snapshot_id: UUID | None = None
     computed_at: AwareDatetime | None = None
-    status: Status29 | None = None
+    status: Status30 | None = None
     """
     Whether the counts below are final or still a floor.
     """
@@ -13769,7 +17968,7 @@ class MoneyFoundReview(BaseModel):
     row_key: str | None = None
     comparison_id: UUID | None = None
     line_index: int | None = None
-    status: Status45 | None = None
+    status: Status46 | None = None
     trigger: Trigger | None = None
     flags: list[dict[str, Any]] | None = None
     """
@@ -13808,6 +18007,180 @@ class MasterRecordsConfig(BaseModel):
     domains: Domains
     """
     Per domain: `vendors` (fields id, name, tax_id, country, city, street, iban, payment_terms), `customers` (id, name, tax_id, country, city, street) or `materials` (id, name, material_class). `id` and `name` are required.
+    """
+
+
+class Values2(BaseModel):
+    """
+    Required attributes of the site's contracts, those in order, those open (the counts of the last build), and the open ones by state counted when the site is read.
+    """
+
+    required: int | None = None
+    ok: int | None = None
+    open: int | None = None
+    states: ContractDeskValueStates | None = None
+
+
+class ContractDeskSite(BaseModel):
+    site_key: str | None = None
+    """
+    The site number.
+    """
+    site_name: str | None = None
+    contracts: int | None = None
+    with_documents: int | None = None
+    """
+    Contracts whose documents Talonic holds.
+    """
+    roles: Roles | None = None
+    active_roles: ActiveRoles | None = None
+    values: Values2 | None = None
+    """
+    Required attributes of the site's contracts, those in order, those open (the counts of the last build), and the open ones by state counted when the site is read.
+    """
+    todo: Todo | None = None
+    next_notice: date_aliased | None = None
+    """
+    Earliest open notice deadline of the site's contracts; a past day when a notice deadline nobody handled is overdue.
+    """
+    bad: bool | None = None
+    """
+    The site holds a critical item.
+    """
+    findings: list[ContractDeskSiteFinding] | None = None
+    """
+    The site's open site findings (check 3 of Contract Check), `bad` before `warn`, then by code; empty when it has none. Counted when the site is read.
+    """
+
+
+class ContractDeskDashboard(BaseModel):
+    team: str | None = None
+    """
+    The team asked for; null for all teams.
+    """
+    teams: list[str] | None = None
+    """
+    The teams of the workspace's items outside For information, sorted; the same list the To do list answers.
+    """
+    tiles: Tiles | None = None
+    by_team: list[ByTeamItem] | None = None
+    weeks: list[Week] | None = None
+    top_sites: list[ContractDeskSite] | None = None
+    start: ContractDeskBatch | None = None
+    history: History | None = None
+    new_items: dict[str, int] | None = None
+    """
+    Items first seen today or on the six days before (whole UTC days), per kind, whole workspace; null until a snapshot is at least 7 days old.
+    """
+
+
+class Buckets(BaseModel):
+    """
+    The first items of each horizon with its total.
+    """
+
+    overdue: ContractsProcessBucket | None = None
+    d30: ContractsProcessBucket | None = None
+    d90: ContractsProcessBucket | None = None
+    later: ContractsProcessBucket | None = None
+    undated: ContractsProcessBucket | None = None
+
+
+class ContractsProcessOverview(ContractsProcessSummary):
+    buckets: Buckets | None = None
+    """
+    The first items of each horizon with its total.
+    """
+    gaps: list[Gap] | None = None
+    """
+    One group per rule with a data gap, in catalogue order.
+    """
+
+
+class ApRule(BaseModel):
+    """
+    One payment rule.
+    """
+
+    id: UUID | None = None
+    document_id: UUID | None = None
+    code: str | None = None
+    text: str | None = None
+    obligation: str | None = None
+    source_quote: str | None = None
+    """
+    The words of the file the rule comes from.
+    """
+    origin: str | None = None
+    mode: Mode9 | None = None
+    """
+    `heavy` the documents are read for each check; `light` its field check decides; `light_then_heavy` its field check decides what it can and the documents are read for the rest.
+    """
+    check: ComplianceRuleCheckView | None = None
+    light: ComplianceLightRecord | None = None
+
+
+class CaseTemplate(BaseModel):
+    id: UUID | None = None
+    name: str | None = None
+    description: str | None = None
+    expected_document_types: list[CaseTemplateDocumentType] | None = None
+    link_key_requirements: list[CaseTemplateLinkKey] | None = None
+    match_threshold: float | None = None
+    auto_discovered: bool | None = None
+    created_at: AwareDatetime | None = None
+    updated_at: AwareDatetime | None = None
+
+
+class CaseTemplateCreate(BaseModel):
+    name: str = Field(..., max_length=200)
+    description: str | None = Field(None, max_length=2000)
+    expected_document_types: list[CaseTemplateDocumentType] = Field(..., max_length=100)
+    link_key_requirements: list[CaseTemplateLinkKey] | None = Field(None, max_length=50)
+
+
+class SourceManagers(BaseModel):
+    connected_by: SourceRecordRolePerson
+    """
+    The person who connected the source, while they are an active member.
+    """
+    managers: list[SourceRecordRolePerson]
+    """
+    The members who manage the source beside that person.
+    """
+    can_edit: bool
+    """
+    Whether you may change the list.
+    """
+    available: bool
+    """
+    False for a connection to one person's own account
+    """
+
+
+class Owner(BaseModel):
+    email: str
+    member: SourceRecordRolePerson
+    records: int
+
+
+class SourceRecordRoles(BaseModel):
+    available: bool
+    """
+    Whether the source says whose each record is. Without that the roles cannot be switched on.
+    """
+    enabled: bool
+    """
+    Whether admins read every record and everyone else their own.
+    """
+    admins: list[SourceRecordRolePerson]
+    owners: list[Owner]
+    """
+    The owners the source names, most records first (at most 200).
+    """
+    unowned: int
+    """
+    Records that name no owner.
     """
 
 
