@@ -334,25 +334,25 @@ Talonic meters usage in credits, and each workspace also has daily request limit
 
 ## Examples
 
-Runnable scripts are in [`examples/`](examples):
+Runnable scripts are in [`examples/`](https://github.com/talonicdev/talonic-python/tree/main/examples):
 
 | Script | What it shows |
 | --- | --- |
-| [`extract_invoice.py`](examples/extract_invoice.py) | One document in, structured values out |
-| [`async_batch.py`](examples/async_batch.py) | Several documents in parallel with `AsyncTalonic` |
-| [`search_and_filter.py`](examples/search_and_filter.py) | Search, cursor paging and filtering; read-only |
+| [`extract_invoice.py`](https://github.com/talonicdev/talonic-python/blob/main/examples/extract_invoice.py) | One document in, structured values out |
+| [`async_batch.py`](https://github.com/talonicdev/talonic-python/blob/main/examples/async_batch.py) | Several documents in parallel with `AsyncTalonic` |
+| [`search_and_filter.py`](https://github.com/talonicdev/talonic-python/blob/main/examples/search_and_filter.py) | Search, cursor paging and filtering; read-only |
 
 ## Documentation and support
 
 - API reference: [talonic.com/docs/api](https://talonic.com/docs/api)
 - Guides: [quick start](https://talonic.com/docs/quickstart), [authentication](https://talonic.com/docs/authentication), [schema formats](https://talonic.com/docs/schema-formats), [errors](https://talonic.com/docs/errors), [rate limits](https://talonic.com/docs/rate-limits)
-- Release notes: [CHANGELOG.md](CHANGELOG.md)
+- Release notes: [CHANGELOG.md](https://github.com/talonicdev/talonic-python/blob/main/CHANGELOG.md)
 - Bugs and feature requests: [GitHub issues](https://github.com/talonicdev/talonic-python/issues)
-- Security reports: see [SECURITY.md](SECURITY.md); please do not open a public issue
+- Security reports: see [SECURITY.md](https://github.com/talonicdev/talonic-python/blob/main/SECURITY.md); please do not open a public issue
 
 ## Contributing
 
-Setup, checks and the release process are described in [CONTRIBUTING.md](CONTRIBUTING.md). In short:
+Setup, checks and the release process are described in [CONTRIBUTING.md](https://github.com/talonicdev/talonic-python/blob/main/CONTRIBUTING.md). In short:
 
 ```bash
 git clone https://github.com/talonicdev/talonic-python
