@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-01
+
+### Fixed
+
+- Links in the README (examples, changelog, contributing guide, security policy) work on the PyPI project page; they were relative and only resolved on GitHub. A test now keeps the README free of relative links. No code change.
+
 ## [0.1.1] - 2026-12-01
 
 ### Changed
