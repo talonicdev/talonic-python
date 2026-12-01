@@ -5,13 +5,17 @@ on:
     branches: [main]
     paths:
       - "src/**"
-      - "docs/**"
       - "pyproject.toml"
       - "package.json"
 
 permissions:
   contents: write     # for the chore: bump commit
   id-token: write     # for PyPI Trusted Publisher (OIDC)
+
+# One release at a time: two quick merges must not race on the bump commit.
+concurrency:
+  group: publish-talonic
+  cancel-in-progress: false
 
 jobs:
   publish:
@@ -36,6 +40,15 @@ jobs:
           npm ci
           pip install -e ".[dev]"
           pip install build hatch
+
+      # A PyPI version can never be replaced, so nothing ships that CI would reject.
+      - name: Verify (same gate as CI)
+        run: |
+          ruff format --check .
+          ruff check .
+          mypy src/talonic
+          python scripts/check_spec.py
+          pytest -q --ignore=tests/live
 
       - name: Build (verify before bumping)
         run: python -m build

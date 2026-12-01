@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.1.0] - Unreleased
+## [0.1.0] - 2026-12-01
 
 First public release. Mirrors `@talonic/node@0.1.24`: 28 operations with both a sync (`Talonic`) and an async (`AsyncTalonic`) client, plus a `talonic` CLI.
 
@@ -20,7 +20,7 @@ First public release. Mirrors `@talonic/node@0.1.24`: 28 operations with both a 
 - List filters the API supports: `order` everywhere, `status` / `after` / `before` on extractions and jobs, `search` / `limit` / `cursor` on schemas.
 - `python -m talonic` runs the CLI regardless of PATH order.
 - Hybrid build: Pydantic v2 response models generated from `@talonic/docs/openapi.json` (spec 0.21.102) via `datamodel-code-generator`; hand-written transport, resources and CLI.
-- PyPI Trusted Publisher (OIDC), no long-lived secrets.
+- PyPI Trusted Publisher (OIDC), no long-lived secrets. A release runs the same checks as CI before anything is uploaded.
 - CI: lint (`ruff`), typecheck (`mypy --strict`), spec-drift check, tests on Python 3.10 to 3.14, Ubuntu and macOS.
 
 ### Fixed before release
