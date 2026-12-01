@@ -202,3 +202,22 @@ def test_non_object_error_body_still_maps_by_status(body):
         transport.request("GET", "/v1/x")
     assert exc.value.status == 502
     assert exc.value.message
+
+
+@respx.mock
+def test_429_with_the_iso_reset_the_api_sends_carries_rate_limit(transport):
+    respx.get("https://api.talonic.com/v1/x").mock(
+        return_value=httpx.Response(
+            429,
+            json={"error": "rate_limit_exceeded", "message": "Daily limit reached"},
+            headers={
+                "X-RateLimit-Limit": "1000",
+                "X-RateLimit-Remaining": "0",
+                "X-RateLimit-Reset": "2026-12-02T00:00:00.000Z",
+            },
+        )
+    )
+    with pytest.raises(TalonicRateLimitError) as exc:
+        transport.request("GET", "/v1/x")
+    assert exc.value.rate_limit == RateLimitInfo(limit=1000, remaining=0, reset_at=1796169600)
+    assert exc.value.code == "rate_limit_exceeded"

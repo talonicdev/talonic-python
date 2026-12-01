@@ -1,9 +1,13 @@
 """RateLimitInfo + WithRateLimit[T] generic wrapper."""
 
+from datetime import datetime, timezone
+
 import httpx
 import pytest
 
 from talonic._types.rate_limit import RateLimitInfo, WithRateLimit, parse_rate_limit
+
+MIDNIGHT = int(datetime(2026, 12, 2, tzinfo=timezone.utc).timestamp())
 
 
 def headers(**kwargs) -> httpx.Headers:
@@ -20,6 +24,26 @@ def test_parse_rate_limit_present():
     )
     rl = parse_rate_limit(h)
     assert rl == RateLimitInfo(limit=100, remaining=42, reset_at=1700000000)
+
+
+@pytest.mark.parametrize(
+    "reset",
+    [
+        "2026-12-02T00:00:00.000Z",  # exactly what the API sends: midnight UTC, ISO 8601
+        "2026-12-02T00:00:00Z",
+        "2026-12-02T00:00:00+00:00",
+        "2026-12-02T01:00:00+01:00",
+    ],
+)
+def test_parse_rate_limit_reads_the_iso_reset_the_api_sends(reset):
+    h = headers(
+        **{
+            "X-RateLimit-Limit": "25000",
+            "X-RateLimit-Remaining": "24990",
+            "X-RateLimit-Reset": reset,
+        }
+    )
+    assert parse_rate_limit(h) == RateLimitInfo(limit=25000, remaining=24990, reset_at=MIDNIGHT)
 
 
 def test_parse_rate_limit_absent_returns_none():

@@ -45,7 +45,7 @@ print(result.data["data"])
 - [Get an API key](#get-an-api-key)
 - [Quickstart](#quickstart)
 - [Document sources and schemas](#document-sources-and-schemas)
-- [Larger documents](#larger-documents)
+- [Long documents](#long-documents)
 - [Async client](#async-client)
 - [API overview](#api-overview)
 - [Recipes](#recipes)
@@ -156,19 +156,18 @@ schema = client.schemas.create(name="Invoice", definition=SCHEMA).data
 client.extract(file_path="invoice.pdf", schema_id=schema["id"])
 ```
 
-## Larger documents
+## Long documents
 
-Documents of up to five pages are answered in the same call. Larger ones are processed in the background: `extract()` returns right away with `status: "processing"` and the stored document, and you read the result once the document is done.
+`extract()` answers in the same call whatever the length of the document. It waits while the document is read and the values are extracted, so a long or scanned document takes longer than a one-page invoice. The SDK waits up to `extract_timeout` (300 seconds by default).
+
+If a call on a long document ends with `TalonicTimeoutError` or a server error, the upload has usually arrived and is still being read. Do not upload the file again. Find the document, wait until it is done, and extract by its id, which is quick because the document has already been read:
 
 ```python
-started = client.extract(file_path="contract.pdf", schema=SCHEMA).data
+recent = client.documents.list(limit=10).data["data"]  # newest first
+document = next(d for d in recent if d["filename"] == "contract.pdf")
 
-if started["status"] == "processing":
-    document_id = started["document"]["id"]
-
-    # Later: check the document, then read its extractions.
-    client.documents.get(document_id).data["status"]  # "extracting", then "completed"
-    client.extractions.list(document_id=document_id).data["data"]
+if client.documents.get(document["id"]).data["status"] == "completed":
+    result = client.extract(document_id=document["id"], schema=SCHEMA)
 ```
 
 ## Async client
@@ -318,17 +317,17 @@ Each error carries `message`, `status`, `code` and `request_id`. Quote the `requ
 
 ## Rate limits and cost
 
-Talonic meters usage in credits, and each workspace also has daily request limits ([details](https://talonic.com/docs/rate-limits)).
+Talonic meters usage in credits. Workspaces on a self-serve plan also have daily request limits ([details](https://talonic.com/docs/rate-limits)).
 
-- `result.cost` is set on calls that spend credits, such as `extract()`: `cost_credits`, `cost_eur`, `balance_credits`, and how many values came from the workspace's field registry versus AI.
-- `result.rate_limit` holds `limit`, `remaining` and `reset_at` when the API sends rate-limit headers. It is `None` when the response carries none, so check before reading it.
+- `result.cost` is set on calls that have a price, such as `extract()`. `cost_credits` and `cost_eur` are the price of the call, `balance_credits` the workspace balance. On a self-serve workspace the price is deducted from the balance. On a workspace billed by contract it is reported but not deducted, so the balance does not move.
+- `result.rate_limit` holds `limit`, `remaining` and `reset_at` (the next reset, as Unix seconds; limits reset at midnight UTC) when the workspace has a daily request limit. Workspaces without one get no rate-limit information and the value is `None`, so check before reading it.
 - `client.credits.get_balance()` returns the current balance, and `client.pricing.get()` the public price list.
 
 ## Known limitations
 
 - `extract()` needs a `schema` or a `schema_id`.
 - Responses are plain dicts in `.data`. Pydantic models generated from the API specification ship under `talonic._models`, but they are not wired into the client yet and their names may change between releases.
-- There is no built-in helper that waits for background processing; poll as shown under [Larger documents](#larger-documents).
+- A very long document can outlast the connection before the answer arrives. [Long documents](#long-documents) shows how to pick it up without uploading it again.
 - The `is_not_empty` filter reads stored values. Right after an extraction, allow a few seconds before a new document shows up.
 - The SDK covers the core of the API. Broader coverage is planned for 0.2.
 

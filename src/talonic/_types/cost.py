@@ -12,11 +12,13 @@ class CostInfo:
     """Per-call cost reported by the Talonic API.
 
     Attributes:
-        cost_credits:            Credits debited for this call.
+        cost_credits:            Price of this call in credits. Deducted from the
+                                 balance on self-serve workspaces; reported but not
+                                 deducted on workspaces billed by contract.
         cost_eur:                EUR equivalent (None when not reported).
-        balance_credits:         Credits remaining after this call.
-        cells_resolved_registry: Cells answered from the field registry (no AI cost).
-        cells_resolved_ai:       Cells answered by AI (consumed credits).
+        balance_credits:         The workspace's credit balance.
+        cells_resolved_registry: As reported by the API.
+        cells_resolved_ai:       As reported by the API.
     """
 
     cost_credits: int

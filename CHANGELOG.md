@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-01
+
+### Fixed
+
+- `result.rate_limit` and `TalonicRateLimitError.rate_limit` are filled in when the API sends rate-limit headers. The API sends the reset time as an ISO 8601 timestamp, which the SDK could not read, so both were always `None`. `reset_at` is still Unix seconds.
+
+### Documentation
+
+- "Long documents": `extract()` always answers in the same call. The README described a background mode for documents over five pages, taken from an outdated part of the API specification; the API has no such threshold. Checked against the live API with an eight-page document.
+- `result.cost` is the price of a call: deducted on self-serve workspaces, reported but not deducted on workspaces billed by contract.
+- `result.rate_limit` is only set for workspaces with a daily request limit.
+
 ## [0.1.2] - 2026-12-01
 
 ### Fixed
