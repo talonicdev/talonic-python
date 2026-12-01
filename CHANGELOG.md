@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentation
+
+- README rewritten: API key setup, document sources, background processing, recipes, command line, retries, errors, rate limits and cost.
+- Runnable scripts and a sample document in `examples/`.
+- `CONTRIBUTING.md` (setup, checks, generated models, release process) and `SECURITY.md` (how to report a vulnerability).
+
 ## [0.1.0] - 2026-12-01
 
 First public release. Mirrors `@talonic/node@0.1.24`: 28 operations with both a sync (`Talonic`) and an async (`AsyncTalonic`) client, plus a `talonic` CLI.

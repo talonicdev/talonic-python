@@ -1,31 +1,19 @@
 # talonic
 
-Official Talonic SDK for Python. Extract structured, schema-validated data from any document.
+Official Talonic SDK for Python. Send any document with a JSON Schema and get back validated, structured data with a confidence score for every field.
 
-[![CI](https://github.com/talonicdev/talonic-python/actions/workflows/ci.yml/badge.svg)](https://github.com/talonicdev/talonic-python/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/talonic.svg)](https://pypi.org/project/talonic/)
 [![Python](https://img.shields.io/pypi/pyversions/talonic.svg)](https://pypi.org/project/talonic/)
+[![CI](https://github.com/talonicdev/talonic-python/actions/workflows/ci.yml/badge.svg)](https://github.com/talonicdev/talonic-python/actions/workflows/ci.yml)
 [![License](https://img.shields.io/pypi/l/talonic.svg)](https://github.com/talonicdev/talonic-python/blob/main/LICENSE)
-
-> **Looking for the AI-agent / MCP path?** [`@talonic/mcp`](https://github.com/talonicdev/talonic-mcp) wraps the Talonic API as a Model Context Protocol server. Easiest install on Claude.ai is the hosted endpoint at `https://mcp.talonic.com/mcp`. For Node SDK consumers, see [`@talonic/node`](https://github.com/talonicdev/talonic-node).
-
-## Install
-
-```bash
-pip install talonic
-```
-
-Requires Python 3.10 or newer. Three runtime deps: `httpx`, `pydantic`, `typer`.
-
-## Quickstart
 
 ```python
 from talonic import Talonic
 
-client = Talonic(api_key="tlnc_...")  # or set TALONIC_API_KEY env var
+client = Talonic()  # reads TALONIC_API_KEY
 
 result = client.extract(
-    file_path="./invoice.pdf",
+    file_path="invoice.pdf",
     schema={
         "type": "object",
         "properties": {
@@ -33,142 +21,341 @@ result = client.extract(
             "total_amount": {"type": "number"},
             "due_date": {"type": "string", "format": "date"},
         },
+    },
+)
+
+print(result.data["data"])
+# {'vendor_name': 'Musterfirma AG', 'total_amount': 1234.5, 'due_date': '2026-12-31'}
+```
+
+- **Sync and async clients** with the same methods: `Talonic` and `AsyncTalonic`.
+- **28 operations**: extract, search, documents, extractions, fields, schemas, batch jobs, credits, pricing and usage.
+- **Retries built in**, with exponential backoff, and one exception class per kind of failure.
+- **Typed** (`py.typed`, checked with `mypy --strict`).
+- **A `talonic` command line tool** for quick checks and shell scripts.
+- Python 3.10 to 3.14. Three runtime dependencies: `httpx`, `pydantic`, `typer`.
+
+> **Building an AI agent?** [`@talonic/mcp`](https://github.com/talonicdev/talonic-mcp) exposes Talonic as a Model Context Protocol server, hosted at `https://mcp.talonic.com/mcp`.
+> **Working in Node.js or TypeScript?** See [`@talonic/node`](https://github.com/talonicdev/talonic-node).
+
+## Contents
+
+- [Install](#install)
+- [Get an API key](#get-an-api-key)
+- [Quickstart](#quickstart)
+- [Document sources and schemas](#document-sources-and-schemas)
+- [Larger documents](#larger-documents)
+- [Async client](#async-client)
+- [API overview](#api-overview)
+- [Recipes](#recipes)
+- [Command line](#command-line)
+- [Configuration](#configuration)
+- [Errors](#errors)
+- [Rate limits and cost](#rate-limits-and-cost)
+- [Known limitations](#known-limitations)
+- [Examples](#examples)
+- [Documentation and support](#documentation-and-support)
+- [Contributing](#contributing)
+
+## Install
+
+```bash
+pip install talonic
+```
+
+Requires Python 3.10 or newer.
+
+## Get an API key
+
+1. Sign up at [app.talonic.com](https://app.talonic.com/signup). The free tier includes 5,000 credits every month, no credit card needed ([pricing](https://talonic.com/pricing)).
+2. In the app, open **Settings → API Keys → Create New Key**.
+3. Copy the key (it starts with `tlnc_` and is shown only once).
+4. Set it as the `TALONIC_API_KEY` environment variable, or pass it to the client as `api_key=...`.
+
+```bash
+export TALONIC_API_KEY=tlnc_...
+```
+
+Each workspace is isolated: a key only sees the documents and schemas of the workspace it was created in.
+
+## Quickstart
+
+```python
+from talonic import Talonic
+
+client = Talonic()  # or Talonic(api_key="tlnc_...")
+
+result = client.extract(
+    file_path="./invoice.pdf",
+    schema={
+        "type": "object",
+        "properties": {
+            "vendor_name": {"type": "string"},
+            "invoice_number": {"type": "string"},
+            "total_amount": {"type": "number"},
+            "due_date": {"type": "string", "format": "date"},
+        },
         "required": ["vendor_name", "total_amount"],
     },
 )
 
-print(result.data["data"])  # {'vendor_name': 'Acme Corp', 'total_amount': 14250, ...}
-print(result.data["confidence"]["overall"])  # 0.97
-print(result.cost)  # CostInfo(cost_credits=12, cost_eur=0.024, ...) | None
-print(result.rate_limit)  # RateLimitInfo(limit=100, remaining=99, reset_at=…) | None
+response = result.data
+
+response["data"]  # the extracted values, shaped by your schema
+response["confidence"]["overall"]  # 0 to 1; per-field scores are in ["confidence"]["fields"]
+response["document"]["id"]  # the stored document, reusable as document_id
+response["extraction_id"]  # for client.extractions.*
+
+result.cost  # CostInfo(cost_credits=..., cost_eur=..., ...) or None
+result.rate_limit  # RateLimitInfo(limit=..., remaining=..., reset_at=...) or None
 ```
 
-Every call returns a `WithRateLimit` wrapper: `.data` is the API's JSON response as a plain dict, `.rate_limit` and `.cost` are parsed from the response headers.
+Every call returns a `WithRateLimit` wrapper: `.data` is the API's JSON response as a plain dict, and `.cost` and `.rate_limit` are read from the response headers.
 
-`extract()` takes exactly one source (`file_path`, `file_data` + `filename`, `file_url` or `document_id`) and either an inline `schema` or a saved `schema_id`. Optional: `instructions`, `options`, `include_markdown`, `include_provenance`.
+A sample document ships with the repository, so this runs as is:
 
-## Async
+```bash
+python examples/extract_invoice.py examples/sample-invoice.pdf
+```
+
+## Document sources and schemas
+
+`extract()` takes exactly one document source and either an inline schema or a saved one.
+
+```python
+# A local file
+client.extract(file_path="invoice.pdf", schema=SCHEMA)
+
+# Bytes you already hold in memory (the filename tells the API the file type)
+client.extract(file_data=pdf_bytes, filename="invoice.pdf", schema=SCHEMA)
+
+# A public URL
+client.extract(file_url="https://example.com/invoice.pdf", schema=SCHEMA)
+
+# A document that is already in your workspace, with a schema you saved earlier
+client.extract(document_id=document_id, schema_id=schema_id)
+```
+
+Optional arguments:
+
+| Argument | What it does |
+| --- | --- |
+| `instructions` | Free-text guidance, for example `"Amounts are in EUR. Use the gross total."` |
+| `include_markdown=True` | Adds the document's text as markdown under `response["markdown"]` |
+| `include_provenance=True` | Adds where each value was found under `response["provenance"]` |
+| `options` | A dict of extraction options, passed to the API as is (see the [extract reference](https://talonic.com/docs/api/post-extract)) |
+| `content_type` | Overrides the file type the SDK derives from the file extension |
+
+Write the schema as a JSON Schema object with `type: "object"` and `properties`. If you leave out `required`, the SDK marks every property as required, so no field is silently skipped. Passing the wrong combination of arguments raises `ExtractInputError` before any request is sent.
+
+To reuse a schema, save it once and refer to it by id:
+
+```python
+schema = client.schemas.create(name="Invoice", definition=SCHEMA).data
+client.extract(file_path="invoice.pdf", schema_id=schema["id"])
+```
+
+## Larger documents
+
+Documents of up to five pages are answered in the same call. Larger ones are processed in the background: `extract()` returns right away with `status: "processing"` and the stored document, and you read the result once the document is done.
+
+```python
+started = client.extract(file_path="contract.pdf", schema=SCHEMA).data
+
+if started["status"] == "processing":
+    document_id = started["document"]["id"]
+
+    # Later: check the document, then read its extractions.
+    client.documents.get(document_id).data["status"]  # "extracting", then "completed"
+    client.extractions.list(document_id=document_id).data["data"]
+```
+
+## Async client
+
+`AsyncTalonic` has the same methods as `Talonic`; every call is awaited.
 
 ```python
 import asyncio
+
 from talonic import AsyncTalonic
 
 
-async def main():
-    async with AsyncTalonic(api_key="tlnc_...") as client:
-        result = await client.extract(file_path="./invoice.pdf", schema={...})
-        print(result.data["data"])
+async def main() -> None:
+    async with AsyncTalonic() as client:
+        first, second = await asyncio.gather(
+            client.extract(file_path="invoice-1.pdf", schema=SCHEMA),
+            client.extract(file_path="invoice-2.pdf", schema=SCHEMA),
+        )
+        print(first.data["data"], second.data["data"])
 
 
 asyncio.run(main())
 ```
 
-## API surface
+Both clients work as context managers. Outside a `with` block, call `client.close()` when you are done (`await client.aclose()` on the async client).
 
-28 operations. Direct sibling of `@talonic/node@0.1.x`:
+## API overview
 
-| Category | Methods |
+| Area | Methods |
 | --- | --- |
-| top-level | `extract()`, `search()` |
-| `documents` | `list`, `get`, `get_markdown`, `re_extract`, `delete`, `filter` |
-| `extractions` | `list`, `get`, `get_data`, `patch` |
-| `fields` | `list`, `get`, `similar` |
-| `jobs` | `create`, `list`, `get`, `get_results`, `cancel` |
-| `schemas` | `list`, `get`, `create`, `update`, `delete` |
-| `credits` | `get_balance` |
-| `pricing` | `get` |
-| `usage` | `get_by_function` |
+| Client | `extract()`, `search()` |
+| `client.documents` | `list`, `get`, `get_markdown`, `re_extract`, `delete`, `filter` |
+| `client.extractions` | `list`, `get`, `get_data`, `patch` |
+| `client.fields` | `list`, `get`, `similar` |
+| `client.schemas` | `list`, `get`, `create`, `update`, `delete` |
+| `client.jobs` | `create`, `list`, `get`, `get_results`, `cancel` |
+| `client.credits` | `get_balance` |
+| `client.pricing` | `get` |
+| `client.usage` | `get_by_function` |
+
+The same surface as [`@talonic/node`](https://github.com/talonicdev/talonic-node). The full HTTP API is documented at [talonic.com/docs/api](https://talonic.com/docs/api).
+
+## Recipes
 
 ```python
-# Search and list (cursor paging)
-hits = client.search("indemnification", limit=5).data["documents"]
-page = client.documents.list(limit=20, status="completed")
-next_page = client.documents.list(limit=20, cursor=page.data["pagination"]["next_cursor"])
+# Search across documents, field values, schemas and fields
+hits = client.search("indemnification", limit=5).data
+hits["documents"]
 
-# Filter by extracted values (page-based paging)
+# List documents, newest first, and page with a cursor
+page = client.documents.list(limit=20, status="completed").data
+older = client.documents.list(limit=20, cursor=page["pagination"]["next_cursor"]).data
+
+# Read a document's text as markdown
+markdown = client.documents.get_markdown(document_id).data["markdown"]
+
+# Filter documents by an extracted value. Search returns the fields that match
+# a query; the ones marked "filterable" can be used in a condition.
+field = next(f for f in client.search("total amount").data["fields"] if f["filterable"])
 matches = client.documents.filter(
-    conditions=[{"field": "total_amount", "operator": "gt", "value": 1000}],
-    sort={"field": "total_amount", "direction": "desc"},
+    conditions=[{"fieldId": field["id"], "operator": "gt", "value": 1000}],
     page=1,
     limit=50,
-)
-print(matches.data["total"], matches.data["data"])
+).data
+matches["total"], matches["data"]
 
-# Correct extracted values (locked at confidence 1.0)
-client.extractions.patch(extraction_id, corrections={"vendor_name": "Acme Corporation Ltd."})
+# Correct extracted values
+client.extractions.patch(extraction_id, corrections={"vendor_name": "Musterfirma AG"})
 
-# Export as CSV
+# Export an extraction as CSV text
 csv_text = client.extractions.get_data(extraction_id, format="csv")
 
-# Batch job over saved documents
-job = client.jobs.create(schema_id=schema_id, document_ids=[doc_a, doc_b], name="March batch")
-results = client.jobs.get_results(job.data["id"])
+# Run a saved schema over many stored documents as one batch job
+job = client.jobs.create(schema_id=schema_id, document_ids=[doc_a, doc_b], name="March batch").data
+client.jobs.get(job["id"]).data["status"]
+client.jobs.get_results(job["id"]).data["data"]
 
-# Credits: balance, where they went, and what things cost
+# Credits: what is left, where they went, what things cost
 client.credits.get_balance().data["balance_credits"]
 client.usage.get_by_function(30).data["by_function"]
 client.pricing.get().data["units"]
 ```
 
-## CLI
+## Command line
+
+Installing the package adds a `talonic` command. It reads `TALONIC_API_KEY`, prints JSON to stdout and errors to stderr.
 
 ```bash
-talonic --version
+talonic extract ./invoice.pdf --schema '{"type":"object","properties":{"vendor_name":{"type":"string"},"total_amount":{"type":"number"}}}' --pretty
+talonic extract --document-id <id> --schema-id <id>
+talonic search "indemnification clauses" --limit 5
+talonic documents list --limit 20 --status completed
+talonic documents markdown <id>
+talonic extractions get <id> --format csv
 talonic schemas list
-talonic documents list --limit=20
 talonic credits balance
-talonic extract ./invoice.pdf --schema='{"type":"object",...}'
-talonic search "indemnification clauses"
+talonic --help
 ```
 
-The `talonic` binary name overlaps with `@talonic/node`'s CLI. If both are installed globally, PATH order picks the winner; `python -m talonic` forces the Python CLI.
+Exit codes: `0` on success, `1` when the API returns an error, `2` for a usage mistake.
+
+If `@talonic/node` is also installed globally, both provide a `talonic` command and the one first on your `PATH` wins. `python -m talonic` always runs this one.
 
 ## Configuration
 
 ```python
 client = Talonic(
-    api_key=...,  # or TALONIC_API_KEY env
-    base_url="https://api.talonic.com",  # default; or TALONIC_BASE_URL
-    timeout=60.0,  # per-request seconds
-    max_retries=3,  # 429/500-504/network/timeout
+    api_key="tlnc_...",  # default: the TALONIC_API_KEY environment variable
+    base_url="https://api.talonic.com",  # default; or the TALONIC_BASE_URL environment variable
+    timeout=60.0,  # seconds per request
+    max_retries=3,  # retries after the first attempt
 )
 ```
 
+Requests are retried on `429`, on `500` to `504`, on network errors and on timeouts. The wait between attempts grows exponentially with random jitter and is capped at 16 seconds; a `Retry-After` header from the API takes precedence. When the API marks an error as not retryable, the SDK raises it at once. Set `max_retries=0` to turn retries off.
+
 ## Errors
 
+Every failure raises a subclass of `TalonicError`:
+
+| Exception | Raised for |
+| --- | --- |
+| `TalonicAuthError` | `401`, `403`: missing, invalid or under-scoped key |
+| `TalonicNotFoundError` | `404` |
+| `TalonicValidationError` | `400`, `409`, `413`, `422`: the request was rejected |
+| `TalonicRateLimitError` | `429`, after retries ran out |
+| `TalonicServerError` | `5xx`, after retries ran out |
+| `TalonicNetworkError` | DNS, connection or TLS failures |
+| `TalonicTimeoutError` | The request took longer than `timeout` |
+| `TalonicError` | Anything else, for example `402` when the workspace is out of credits |
+
 ```python
-from talonic import (
-    TalonicError,
-    TalonicAuthError,
-    TalonicNotFoundError,
-    TalonicValidationError,
-    TalonicRateLimitError,
-    TalonicServerError,
-    TalonicNetworkError,
-    TalonicTimeoutError,
-)
+from talonic import Talonic, TalonicError, TalonicRateLimitError
 
 try:
-    client.extract(...)
+    client.extract(file_path="invoice.pdf", schema=SCHEMA)
 except TalonicRateLimitError as exc:
-    print(f"Reset at {exc.rate_limit.reset_at}")
+    print("Rate limited. Resets at", exc.rate_limit.reset_at if exc.rate_limit else "unknown")
 except TalonicError as exc:
     print(f"{exc.code} (status {exc.status}, request {exc.request_id}): {exc.message}")
 ```
 
-## Development
+Each error carries `message`, `status`, `code` and `request_id`. Quote the `request_id` when you contact support.
+
+## Rate limits and cost
+
+Talonic meters usage in credits, and each workspace also has daily request limits ([details](https://talonic.com/docs/rate-limits)).
+
+- `result.cost` is set on calls that spend credits, such as `extract()`: `cost_credits`, `cost_eur`, `balance_credits`, and how many values came from the workspace's field registry versus AI.
+- `result.rate_limit` holds `limit`, `remaining` and `reset_at` when the API sends rate-limit headers. It is `None` when the response carries none, so check before reading it.
+- `client.credits.get_balance()` returns the current balance, and `client.pricing.get()` the public price list.
+
+## Known limitations
+
+- `extract()` needs a `schema` or a `schema_id`.
+- Responses are plain dicts in `.data`. Pydantic models generated from the API specification ship under `talonic._models`, but they are not wired into the client yet and their names may change between releases.
+- There is no built-in helper that waits for background processing; poll as shown under [Larger documents](#larger-documents).
+- The `is_not_empty` filter reads stored values. Right after an extraction, allow a few seconds before a new document shows up.
+- The SDK covers the core of the API. Broader coverage is planned for 0.2.
+
+## Examples
+
+Runnable scripts are in [`examples/`](examples):
+
+| Script | What it shows |
+| --- | --- |
+| [`extract_invoice.py`](examples/extract_invoice.py) | One document in, structured values out |
+| [`async_batch.py`](examples/async_batch.py) | Several documents in parallel with `AsyncTalonic` |
+| [`search_and_filter.py`](examples/search_and_filter.py) | Search, cursor paging and filtering; read-only |
+
+## Documentation and support
+
+- API reference: [talonic.com/docs/api](https://talonic.com/docs/api)
+- Guides: [quick start](https://talonic.com/docs/quickstart), [authentication](https://talonic.com/docs/authentication), [schema formats](https://talonic.com/docs/schema-formats), [errors](https://talonic.com/docs/errors), [rate limits](https://talonic.com/docs/rate-limits)
+- Release notes: [CHANGELOG.md](CHANGELOG.md)
+- Bugs and feature requests: [GitHub issues](https://github.com/talonicdev/talonic-python/issues)
+- Security reports: see [SECURITY.md](SECURITY.md); please do not open a public issue
+
+## Contributing
+
+Setup, checks and the release process are described in [CONTRIBUTING.md](CONTRIBUTING.md). In short:
 
 ```bash
 git clone https://github.com/talonicdev/talonic-python
 cd talonic-python
-make install        # editable install + pre-commit hook
-make test           # unit + CLI + models
-make check          # everything CI runs: lint, typecheck, spec drift, tests, build
-make typecheck      # mypy --strict
-make lint           # ruff
-make models         # regenerate Pydantic models from openapi.json
-make build          # sdist + wheel
-TALONIC_API_KEY=tlnc_... make test-live   # opt-in, read-only checks against the live API
+npm ci              # fetches the API specification the models are generated from
+make install        # editable install with dev dependencies and the pre-commit hook
+make check          # everything CI runs: lint, types, spec drift, tests, build
 ```
 
 ## License

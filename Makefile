@@ -18,12 +18,12 @@ install:
 	pre-commit install
 
 fmt:
-	ruff format src tests $$(test -d scripts && echo scripts)
-	ruff check --fix src tests $$(test -d scripts && echo scripts)
+	ruff format .
+	ruff check --fix .
 
 lint:
-	ruff format --check src tests $$(test -d scripts && echo scripts)
-	ruff check src tests $$(test -d scripts && echo scripts)
+	ruff format --check .
+	ruff check .
 
 typecheck:
 	mypy src/talonic
