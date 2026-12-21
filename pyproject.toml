@@ -62,6 +62,8 @@ packages = ["src/talonic"]
 include = [
   "/src",
   "/tests",
+  "/examples/*.py",
+  "/examples/sample-invoice.pdf",
   "/README.md",
   "/CHANGELOG.md",
   "/LICENSE",

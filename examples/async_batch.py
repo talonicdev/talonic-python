@@ -42,13 +42,20 @@ async def main(paths: list[str]) -> int:
         outcomes = await asyncio.gather(*(extract_one(client, gate, p) for p in paths))
 
     failed = 0
+    pending = 0
     for path, response, error in outcomes:
         if response is None:
             failed += 1
             print(f"{path}: failed ({error})")
+        elif response.get("status") == "processing":
+            pending += 1
+            print(f"{path}: pending [document {response['document']['id']}]")
+        elif response.get("status") != "complete" or not isinstance(response.get("data"), dict):
+            failed += 1
+            print(f"{path}: no completed extraction")
         else:
             print(f"{path}: {response['data']}  [document {response['document']['id']}]")
-    return 1 if failed else 0
+    return 1 if failed else 2 if pending else 0
 
 
 if __name__ == "__main__":
