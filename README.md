@@ -1,32 +1,24 @@
 # talonic
 
-Official Talonic SDK for Python. Send any document with a JSON Schema and get back validated, structured data with a confidence score for every field.
+Extract structured data from invoices and other documents with the official Talonic Python SDK. Define a JSON Schema, check whether processing has finished and inspect the source text behind an amount.
 
 [![PyPI](https://img.shields.io/pypi/v/talonic.svg)](https://pypi.org/project/talonic/)
 [![Python](https://img.shields.io/pypi/pyversions/talonic.svg)](https://pypi.org/project/talonic/)
 [![CI](https://github.com/talonicdev/talonic-python/actions/workflows/ci.yml/badge.svg)](https://github.com/talonicdev/talonic-python/actions/workflows/ci.yml)
 [![License](https://img.shields.io/pypi/l/talonic.svg)](https://github.com/talonicdev/talonic-python/blob/main/LICENSE)
 
-```python
-from talonic import Talonic
+## Review an invoice line offline
 
-client = Talonic()  # reads TALONIC_API_KEY
+Install the SDK in a virtual environment and save [review_invoice.py](https://github.com/talonicdev/talonic-python/blob/main/examples/review_invoice.py) from the examples directory. Run it from the folder where you saved it.
 
-result = client.extract(
-    file_path="invoice.pdf",
-    schema={
-        "type": "object",
-        "properties": {
-            "vendor_name": {"type": "string"},
-            "total_amount": {"type": "number"},
-            "due_date": {"type": "string", "format": "date"},
-        },
-    },
-)
-
-print(result.data["data"])
-# {'vendor_name': 'Musterfirma AG', 'total_amount': 1234.5, 'due_date': '2026-12-31'}
+```bash
+python -m pip install talonic
+python review_invoice.py
 ```
+
+Expect `B · 85 GBP · check page 1 against 'B   GBP 85.00'`. The example sends a real SDK request to a local HTTP mock using a fictional document ID. The response is scripted. It needs no account, upload or credits. It demonstrates how to review a citation and cannot establish extraction accuracy.
+
+For your own data, start with the [quickstart](#quickstart). Live calls send data to your workspace and may cost credits. Use only documents you are authorized to process.
 
 - **Sync and async clients** with the same methods: `Talonic` and `AsyncTalonic`.
 - **28 operations**: extract, search, documents, extractions, fields, schemas, batch jobs, credits, pricing and usage.
@@ -68,7 +60,7 @@ Requires Python 3.10 or newer.
 
 ## Get an API key
 
-1. Sign up at [app.talonic.com](https://app.talonic.com/signup). The free tier includes 5,000 credits every month, no credit card needed ([pricing](https://talonic.com/pricing)).
+1. Sign up at [app.talonic.com](https://app.talonic.com/signup). Check the [current plans and limits](https://talonic.com/pricing).
 2. In the app, open **Settings → API Keys → Create New Key**.
 3. Copy the key (it starts with `tlnc_` and is shown only once).
 4. Set it as the `TALONIC_API_KEY` environment variable, or pass it to the client as `api_key=...`.
@@ -88,6 +80,7 @@ client = Talonic()  # or Talonic(api_key="tlnc_...")
 
 result = client.extract(
     file_path="./invoice.pdf",
+    include_provenance=True,
     schema={
         "type": "object",
         "properties": {
@@ -101,19 +94,28 @@ result = client.extract(
 )
 
 response = result.data
-
-response["data"]  # the extracted values, shaped by your schema
-response["confidence"]["overall"]  # 0 to 1; per-field scores are in ["confidence"]["fields"]
-response["document"]["id"]  # the stored document, reusable as document_id
-response["extraction_id"]  # for client.extractions.*
+if response.get("status") == "processing":
+    print("Pending", response["document"]["id"])
+elif response.get("status") == "complete":
+    values = response["data"]
+    print(values)
+    evidence = (response.get("provenance") or {}).get("total_amount")
+    if isinstance(evidence, dict) and evidence.get("page") and evidence.get("source_text"):
+        print("Check the amount against", evidence["source_text"], "on page", evidence["page"])
+    else:
+        print("Review the original invoice. No usable total citation.")
+else:
+    raise RuntimeError("No completed extraction")
 
 result.cost  # CostInfo(cost_credits=..., cost_eur=..., ...) or None
 result.rate_limit  # RateLimitInfo(limit=..., remaining=..., reset_at=...) or None
 ```
 
-Every call returns a `WithRateLimit` wrapper: `.data` is the API's JSON response as a plain dict, and `.cost` and `.rate_limit` are read from the response headers.
+For `extract()`, the result is a `WithRateLimit` wrapper. `.data` is the API's JSON response as a plain dict, and `.cost` and `.rate_limit` are read from the response headers.
 
-A sample document ships with the repository, so this runs as is:
+Compare the amount, currency and line against the original page. A confidence score cannot substitute for a citation. For repeated fields, preserve the order of evidence entries, including any empty positions.
+
+From a repository checkout with a configured API key, the following **live** example uploads a fictional PDF. It exits with 2 for a pending result or missing total citation, and 1 on failure.
 
 ```bash
 python examples/extract_invoice.py examples/sample-invoice.pdf
@@ -143,7 +145,7 @@ Optional arguments:
 | --- | --- |
 | `instructions` | Free-text guidance, for example `"Amounts are in EUR. Use the gross total."` |
 | `include_markdown=True` | Adds the document's text as markdown under `response["markdown"]` |
-| `include_provenance=True` | Adds where each value was found under `response["provenance"]` |
+| `include_provenance=True` | Requests field evidence in `response.get("provenance")`. A value may have no page or source text. |
 | `options` | A dict of extraction options, passed to the API as is (see the [extract reference](https://talonic.com/docs/api/post-extract)) |
 | `content_type` | Overrides the file type the SDK derives from the file extension |
 
@@ -158,17 +160,23 @@ client.extract(file_path="invoice.pdf", schema_id=schema["id"])
 
 ## Long documents
 
-`extract()` answers in the same call whatever the length of the document. It waits while the document is read and the values are extracted, so a long or scanned document takes longer than a one-page invoice. The SDK waits up to `extract_timeout` (300 seconds by default).
-
-If a call on a long document ends with `TalonicTimeoutError` or a server error, the upload has usually arrived and is still being read. Do not upload the file again. Find the document, wait until it is done, and extract by its id, which is quick because the document has already been read:
+An [accepted extraction](https://talonic.com/docs/api/post-extract) can return HTTP 202 and `processing`. Save the document ID and the request ID. Poll [document status](https://talonic.com/docs/api/get-document) at intervals with a deadline. An extraction uses `complete` while a document uses `completed`. Check the status again on the saved result before reading its fields.
 
 ```python
-recent = client.documents.list(limit=10).data["data"]  # newest first
-document = next(d for d in recent if d["filename"] == "contract.pdf")
-
-if client.documents.get(document["id"]).data["status"] == "completed":
-    result = client.extract(document_id=document["id"], schema=SCHEMA)
+# One poll using the document ID from the accepted response.
+document_id = response["document"]["id"]
+document = client.documents.get(document_id).data
+if document["status"] == "completed":
+    saved = client.extractions.get(document_id).data
+    if saved.get("status") == "complete":
+        print(saved["data"])
+elif document["status"] == "error":
+    raise RuntimeError("Document processing failed")
 ```
+
+Use this readback when the document identifies one unambiguous result. Confirm the schema and source before relying on it. If several requests share a document and you cannot identify the intended result, stop for review. The [data-only export](https://talonic.com/docs/api/get-extraction-fields) omits field evidence.
+
+The request timeout defaults to 300 seconds. A timeout does not tell you whether the upload arrived. Check the original request and document before retrying. Never choose a document by filename alone.
 
 ## Async client
 
@@ -186,7 +194,14 @@ async def main() -> None:
             client.extract(file_path="invoice-1.pdf", schema=SCHEMA),
             client.extract(file_path="invoice-2.pdf", schema=SCHEMA),
         )
-        print(first.data["data"], second.data["data"])
+        for result in (first, second):
+            response = result.data
+            if response.get("status") == "complete":
+                print(response["data"])
+            elif response.get("status") == "processing":
+                print("Pending", response["document"]["id"])
+            else:
+                print("No completed extraction")
 
 
 asyncio.run(main())
@@ -208,7 +223,7 @@ Both clients work as context managers. Outside a `with` block, call `client.clos
 | `client.pricing` | `get` |
 | `client.usage` | `get_by_function` |
 
-The same surface as [`@talonic/node`](https://github.com/talonicdev/talonic-node). The full HTTP API is documented at [talonic.com/docs/api](https://talonic.com/docs/api).
+For JavaScript, check the installed version of [`@talonic/node`](https://github.com/talonicdev/talonic-node). The full HTTP API is documented at [talonic.com/docs/api](https://talonic.com/docs/api).
 
 ## Recipes
 
@@ -337,6 +352,7 @@ Runnable scripts are in [`examples/`](https://github.com/talonicdev/talonic-pyth
 
 | Script | What it shows |
 | --- | --- |
+| [`review_invoice.py`](https://github.com/talonicdev/talonic-python/blob/main/examples/review_invoice.py) | Offline invoice review using a mocked response |
 | [`extract_invoice.py`](https://github.com/talonicdev/talonic-python/blob/main/examples/extract_invoice.py) | One document in, structured values out |
 | [`async_batch.py`](https://github.com/talonicdev/talonic-python/blob/main/examples/async_batch.py) | Several documents in parallel with `AsyncTalonic` |
 | [`search_and_filter.py`](https://github.com/talonicdev/talonic-python/blob/main/examples/search_and_filter.py) | Search, cursor paging and filtering; read-only |

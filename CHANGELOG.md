@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Added an offline invoice review example. Live examples check extraction status before reading fields and the invoice example flags missing source evidence.
+
 ## [0.1.4] - 2026-12-01
 
 ### Changed
