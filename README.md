@@ -29,7 +29,7 @@ python review_invoice.py
 
 Expect `B · 85 GBP · check page 1 against 'B   GBP 85.00'`. The example sends a real SDK request to a local HTTP mock using a fictional document ID. The response is scripted. It needs no account, upload or credits. It demonstrates how to review a citation and cannot establish extraction accuracy.
 
-For your own data, start with the [quickstart](#quickstart). Live calls send data to your workspace and may cost credits. Use only documents you are authorized to process.
+To see why saving the request ID matters, try [the corrected invoice](#read-the-original-schema-result-after-a-correction). For your own data, start with the [quickstart](#quickstart). Live calls send data to your workspace and may cost credits. Use only documents you are authorized to process.
 
 - **Sync and async clients** with the same methods: `Talonic` and `AsyncTalonic`.
 - **28 operations**: extract, search, documents, extractions, fields, schemas, batch jobs, credits, pricing and usage.
@@ -202,6 +202,41 @@ schema = client.schemas.create(name="Invoice", definition=SCHEMA).data
 client.extract(file_path="invoice.pdf", schema_id=schema["id"])
 ```
 
+## Read the original schema result after a correction
+
+Which amount did an earlier report use? The capture now says GBP 95. The original schema result still says GBP 85. Its page citation gives you a way to check the difference.
+
+Try [read_saved_invoice.py](https://github.com/talonicdev/talonic-python/blob/main/examples/read_saved_invoice.py) with the latest SDK. It makes two GET requests against a local mock. It needs no credentials and never submits a document.
+
+```bash
+python -m pip install --upgrade talonic
+python read_saved_invoice.py
+```
+
+In your project, keep the extraction ID and request ID together from a **completed schema extraction** that returned a saved result link. Use them with the same authorized workspace. The following example makes a live read.
+
+```python
+from talonic import TalonicNotFoundError
+
+if response.get("status") != "complete" or not (response.get("links") or {}).get("result"):
+    raise ValueError("Confirm a saved schema result before reading it")
+request_id = response.get("request_id")
+if not isinstance(request_id, str) or not request_id.strip():
+    raise ValueError("Missing original request ID")
+try:
+    original = client.extractions.get(
+        response["extraction_id"], request_id=request_id, include_provenance=True
+    ).data
+except TalonicNotFoundError as exc:
+    raise RuntimeError("Cannot verify this saved run. Check access and both IDs.") from exc
+if original.get("status") != "complete":
+    raise RuntimeError("The original result is incomplete")
+values = original["data"]
+evidence = original.get("provenance") or {}
+```
+
+With `AsyncTalonic`, await `client.extractions.get(...)` before accessing `.data`. Omitting `request_id` requests the current capture. Providing one selects that stored run. The SDK raises `TalonicError` with code `EXTRACTION_RESULT_MISMATCH` if the server responds with different or missing IDs. Never substitute the current capture for a missing original. Evidence can be absent, and a citation can disagree with the extracted amount. Check the page before relying on it.
+
 ## Long documents
 
 An [accepted extraction](https://talonic.com/docs/api/post-extract) can return HTTP 202 and `processing`. Save the document ID and the request ID. Poll [document status](https://talonic.com/docs/api/get-document) at intervals with a deadline. An extraction uses `complete` while a document uses `completed`. Check the status again on the saved result before reading its fields.
@@ -211,14 +246,14 @@ An [accepted extraction](https://talonic.com/docs/api/post-extract) can return H
 document_id = response["document"]["id"]
 document = client.documents.get(document_id).data
 if document["status"] == "completed":
-    saved = client.extractions.get(document_id).data
-    if saved.get("status") == "complete":
-        print(saved["data"])
+    capture = client.extractions.get(document_id, include_provenance=True).data
+    if capture.get("status") == "complete":
+        print(capture["data"])
 elif document["status"] == "error":
     raise RuntimeError("Document processing failed")
 ```
 
-Use this readback when the document identifies one unambiguous result. Confirm the schema and source before relying on it. If several requests share a document and you cannot identify the intended result, stop for review. The [data-only export](https://talonic.com/docs/api/get-extraction-fields) omits field evidence.
+This reads the current capture. A pending request ID alone does not establish that the server saved a separate schema result. Confirm the fields and source before relying on them. If several requests share a document and you cannot identify the intended result, stop for review. The [data-only export](https://talonic.com/docs/api/get-extraction-fields) omits field evidence.
 
 The request timeout defaults to 300 seconds. A timeout does not tell you whether the upload arrived. Check the original request and document before retrying. Never choose a document by filename alone.
 

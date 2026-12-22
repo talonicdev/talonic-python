@@ -6,7 +6,7 @@ import httpx
 import pytest
 import respx
 
-from talonic.errors import TalonicNotFoundError, TalonicValidationError
+from talonic.errors import TalonicError, TalonicNotFoundError, TalonicValidationError
 from talonic.resources.extractions import AsyncExtractions, Extractions
 
 
@@ -27,10 +27,104 @@ def test_list(sync_transport):
 
 @respx.mock
 def test_get(sync_transport):
-    respx.get("https://api.talonic.com/v1/extractions/e1").mock(
+    route = respx.get("https://api.talonic.com/v1/extractions/e1").mock(
         return_value=httpx.Response(200, json={"id": "e1"})
     )
-    Extractions(sync_transport).get("e1")
+    assert Extractions(sync_transport).get("e1").data == {"id": "e1"}
+    assert not route.calls.last.request.url.query
+
+
+@respx.mock
+def test_read_saved_run_preserves_evidence_and_rate_limit(sync_transport):
+    request_id = "req_a+b&c=d"
+    payload = {
+        "id": "e1",
+        "request_id": request_id,
+        "status": "complete",
+        "data": {"amount": [85, 15]},
+        "provenance": {"amount": [None, {"page": 2, "source_text": "GBP 15.00"}]},
+    }
+    route = respx.get("https://api.talonic.com/v1/extractions/e1").mock(
+        return_value=httpx.Response(
+            200,
+            json=payload,
+            headers={
+                "X-RateLimit-Limit": "100",
+                "X-RateLimit-Remaining": "90",
+                "X-RateLimit-Reset": "1798000000",
+            },
+        )
+    )
+    result = Extractions(sync_transport).get("e1", request_id=request_id, include_provenance=True)
+    assert dict(route.calls.last.request.url.params) == {
+        "request_id": request_id,
+        "include_provenance": "true",
+    }
+    assert result.data == payload
+    assert result.rate_limit.remaining == 90
+
+
+@respx.mock
+async def test_read_extraction_async(async_transport):
+    client = AsyncExtractions(async_transport)
+    route = respx.get("https://api.talonic.com/v1/extractions/e1").mock(
+        return_value=httpx.Response(200, json={"id": "e1", "request_id": "req_B"})
+    )
+    await client.get("e1")
+    assert not route.calls.last.request.url.query
+    await client.get("e1", include_provenance=True)
+    assert dict(route.calls.last.request.url.params) == {"include_provenance": "true"}
+    saved = await client.get("e1", request_id="req_B")
+    assert dict(route.calls.last.request.url.params) == {"request_id": "req_B"}
+    assert saved.data["request_id"] == "req_B"
+
+
+@pytest.mark.parametrize("value", ["", "  ", 0, False])
+@respx.mock
+async def test_reject_invalid_run_before_reading(sync_transport, async_transport, value):
+    with pytest.raises(TalonicValidationError, match="request_id"):
+        Extractions(sync_transport).get("e1", request_id=value)
+    with pytest.raises(TalonicValidationError, match="request_id"):
+        await AsyncExtractions(async_transport).get("e1", request_id=value)
+    assert not respx.calls
+
+
+@respx.mock
+def test_reject_string_flag(sync_transport):
+    with pytest.raises(TalonicValidationError, match="include_provenance"):
+        Extractions(sync_transport).get("e1", include_provenance="false")
+    assert not respx.calls
+
+
+@respx.mock
+def test_missing_saved_run_never_retries_with_current_capture(sync_transport):
+    route = respx.get("https://api.talonic.com/v1/extractions/e1").mock(
+        return_value=httpx.Response(404, json={"message": "No stored result"})
+    )
+    with pytest.raises(TalonicNotFoundError):
+        Extractions(sync_transport).get("e1", request_id="req_missing")
+    assert route.call_count == 1
+    assert dict(route.calls.last.request.url.params) == {"request_id": "req_missing"}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"id": "e1", "status": "complete"},
+        {"id": "e1", "request_id": "req_A"},
+        {"id": "e2", "request_id": "req_B"},
+        [],
+    ],
+)
+@respx.mock
+async def test_server_must_identify_the_requested_result(async_transport, body):
+    route = respx.get("https://api.talonic.com/v1/extractions/e1").mock(
+        return_value=httpx.Response(200, json=body)
+    )
+    with pytest.raises(TalonicError) as error:
+        await AsyncExtractions(async_transport).get("e1", request_id="req_B")
+    assert error.value.code == "EXTRACTION_RESULT_MISMATCH"
+    assert route.call_count == 1
 
 
 @respx.mock
