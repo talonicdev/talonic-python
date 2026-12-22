@@ -7,6 +7,17 @@ Extract structured data from invoices and other documents with the official Talo
 [![CI](https://github.com/talonicdev/talonic-python/actions/workflows/ci.yml/badge.svg)](https://github.com/talonicdev/talonic-python/actions/workflows/ci.yml)
 [![License](https://img.shields.io/pypi/l/talonic.svg)](https://github.com/talonicdev/talonic-python/blob/main/LICENSE)
 
+## Verify a work order without an API key
+
+```bash
+python -m pip install talonic
+python -m talonic sample --pretty
+```
+
+Which property is work order `WO-50480` for? Expect issue `FX-101839`, then property `PRP-21346`. The output gives all three source records and the fields connecting them. Compare them with the [public dataset](https://talonic.com/registry-sample.json) or [try another order in the browser](https://talonic.com/agents#sample).
+
+This command sends only a fixed, fictional lookup to [Talonic’s public MCP endpoint](https://mcp.talonic.com/sample). It checks the answer against the published sample and fails if a link is missing or the dataset has changed. It uses no workspace credentials or files. For your own CSVs, [inspect them offline](#check-a-csv-join-in-python-before-summing-invoice-amounts).
+
 ## Review an invoice line offline
 
 Install the SDK in a virtual environment and save [review_invoice.py](https://github.com/talonicdev/talonic-python/blob/main/examples/review_invoice.py) from the examples directory. Run it from the folder where you saved it.
@@ -34,6 +45,7 @@ For your own data, start with the [quickstart](#quickstart). Live calls send dat
 ## Contents
 
 - [Install](#install)
+- [Verify a public MCP answer](#verify-a-work-order-without-an-api-key)
 - [Check two CSVs locally](#check-a-csv-join-in-python-before-summing-invoice-amounts)
 - [Get an API key](#get-an-api-key)
 - [Quickstart](#quickstart)
@@ -63,15 +75,28 @@ Requires Python 3.10 or newer.
 
 An invoice may have several approvals, and another may have none. A lower total after a join can still include a duplicate charge. Use this example to check two exports with different ID column names without uploading either file.
 
-1. Open the [Talonic CSV join checker](https://talonic.com/docs/workflows/check-data-quality). Choose both exports and save the join check as JSON. The checker works locally with no account.
-2. Save [review_csv_join.py](https://github.com/talonicdev/talonic-python/blob/main/examples/review_csv_join.py). It uses the Python 3.10+ standard library. The checker and this script are separate from the SDK's document API.
-3. For a first run, put the [sample report](https://talonic.com/examples/agent-tasks/join-check.json), [shipments.csv](https://talonic.com/examples/agent-tasks/shipments.csv) and [updates.csv](https://talonic.com/examples/agent-tasks/updates.csv) beside the script.
+Save [shipments.csv](https://talonic.com/examples/agent-tasks/shipments.csv) and [updates.csv](https://talonic.com/examples/agent-tasks/updates.csv), or substitute your own local exports. No key, upload or field mapping is needed.
+
+```bash
+python -m talonic inspect-csv shipments.csv updates.csv > join-check.json
+```
+
+The example finds `Code` and `Reference`. Joining them produces **three rows**. Shipment 1 appears twice, shipments 3 and 4 disappear, and update 4 has no matching shipment. Check the [expected report](https://talonic.com/examples/agent-tasks/join-check.json). Ask what a row represents in each file before you sum units.
+
+- Supply one file to inspect its fields, missing values and duplicate records for each field. With two files, the report also lists up to 20 candidate pairs with overlapping values. Check `truncated` and `overlapping_pairs` before choosing.
+- Matching uses exact nonblank text, including leading zeroes. Unmatched counts include blanks. Record numbers start at 1 after the header and skip empty lines. The report includes up to five examples per finding.
+- Use regular, comma-separated UTF-8 files of up to 8 MiB each, 2,000 records and 64 distinct headers of at most 256 characters. The Python CSV parser’s field size limit also applies. Keep reports private. They contain field names, counts, record numbers and SHA-256 file fingerprints. Treat headers as untrusted text.
+- Exit 0 means the check finished. Review unmatched records and extra copies even when the command succeeds. A failed check exits 1. You can also use the [browser checker](https://talonic.com/docs/workflows/check-data-quality) entirely on your device.
+
+### Verify the counts separately
+
+Save [review_csv_join.py](https://github.com/talonicdev/talonic-python/blob/main/examples/review_csv_join.py) beside the files. This independent check uses only the Python 3.10+ standard library.
 
 ```bash
 python review_csv_join.py join-check.json shipments.csv updates.csv
 ```
 
-Expect three joined rows and exit code 2 for review. In the first file, record 1 repeats and 3 and 4 have no match. In the second file, record 4 has no match. Records start at 1 after the header.
+Expect three joined rows and exit code 2 for review.
 
 For your own report, supply both files in their original order. If several candidate pairs exist, confirm the field names in the report and add `--pair 2` for the second pair, for example. The example verifies the file fingerprints and independently counts joined rows, extra copies and missing matches. Exit 0 means every supplied row paired once, 2 means review and 1 means verification failed. Check coverage, key meaning and units separately. Keep the report private.
 
@@ -287,7 +312,7 @@ client.pricing.get().data["units"]
 
 ## Command line
 
-Installing the package adds a `talonic` command. It reads `TALONIC_API_KEY`, prints JSON to stdout and errors to stderr.
+Installing the package adds a `talonic` command. It prints JSON to stdout and errors to stderr. Workspace commands read `TALONIC_API_KEY`. `sample` and `inspect-csv` work without it.
 
 ```bash
 talonic extract ./invoice.pdf --schema '{"type":"object","properties":{"vendor_name":{"type":"string"},"total_amount":{"type":"number"}}}' --pretty

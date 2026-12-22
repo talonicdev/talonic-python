@@ -1,7 +1,7 @@
 """Talonic CLI built on Typer.
 
-Reads TALONIC_API_KEY from env; JSON to stdout, errors to stderr, exit codes
-0 (ok) / 1 (SDK error) / 2 (usage)."""
+Only workspace commands use TALONIC_API_KEY. JSON to stdout, errors to stderr.
+Exit codes 0 (ok) / 1 (failed) / 2 (usage)."""
 
 from __future__ import annotations
 
@@ -9,15 +9,19 @@ import functools
 import json
 import sys
 from collections.abc import Callable
-from typing import Any, TypeVar
+from pathlib import Path
+from typing import Annotated, Any, TypeVar
 
 import typer
 
 from talonic import Talonic, __version__
+from talonic._inspect_csv import InspectionError, inspect_csv
+from talonic._sample import SampleError, work_order
 from talonic.errors import TalonicError
 
 app = typer.Typer(
-    help="Talonic CLI — extract structured data from documents.", no_args_is_help=True
+    help="Verify a sample, check local CSVs or extract structured data from documents.",
+    no_args_is_help=True,
 )
 schemas_app = typer.Typer(help="Schema management")
 docs_app = typer.Typer(help="Document operations")
@@ -75,6 +79,28 @@ def root(
         raise typer.Exit()
     if ctx.invoked_subcommand is None:
         _emit(ctx.get_help())
+
+
+@app.command("sample")
+def sample(pretty: bool = typer.Option(False, "--pretty")) -> None:
+    """Verify a fictional work order on the public Talonic MCP server. No key required."""
+    try:
+        _emit(work_order(), pretty=pretty)
+    except SampleError as exc:
+        _fail(f"error: {exc}")
+
+
+@app.command("inspect-csv")
+def inspect_local(
+    first: Annotated[Path, typer.Argument(help="Local UTF-8 CSV with a header.")],
+    second: Annotated[Path | None, typer.Argument(help="Second CSV for possible joins.")] = None,
+    pretty: bool = typer.Option(False, "--pretty"),
+) -> None:
+    """Inspect one or two local CSV files offline. Keep the report private."""
+    try:
+        _emit(inspect_csv(first, second), pretty=pretty)
+    except InspectionError as exc:
+        _fail(f"error: {exc}")
 
 
 # === schemas ===
