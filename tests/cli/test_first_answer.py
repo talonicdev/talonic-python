@@ -192,6 +192,15 @@ def test_single_export_and_unknown_fields(tmp_path):
     assert not json.loads(run_files(a, b).stdout)["candidates"]
 
 
+def test_escaped_quotes_in_headers_and_multiline_values(tmp_path):
+    a = tmp_path / "measurements.csv"
+    a.write_bytes(b'"Size ""in""",Notes\r\n"5""","one ""part""\r\nand another"\r\n')
+    run = run_files(a)
+    assert run.exit_code == 0
+    left = json.loads(run.stdout)["left"]
+    assert left["columns"][0]["name"] == 'Size "in"' and left["records"] == 1
+
+
 def test_many_to_many_and_bounds(tmp_path):
     a, b = tmp_path / "a", tmp_path / "b"
     a.write_text("Item\nX\nX\nY\n \n")
@@ -217,6 +226,8 @@ def test_many_to_many_and_bounds(tmp_path):
         b"a,a\n",
         b"key,amount\nx\n",
         b'key\n"unclosed\n',
+        b'key\n5"\n',
+        b'key,note\r\n1,open"now"\r\n',
         b"a" * 257 + b"\n",
         b"key\n" + b"ab\n" * 2001,
         b",".join(str(i).encode() for i in range(65)),

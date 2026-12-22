@@ -94,6 +94,16 @@ def _profile(raw: bytes) -> list[_Column]:
         text = raw.decode("utf-8-sig")
         if "\0" in text:
             raise ValueError
+        # Even in strict mode csv.reader accepts a double quote in an unquoted
+        # field. The browser and MCP checks reject it. Doubled quotes in a quoted
+        # field toggle twice. The CSV parser checks the closing delimiter.
+        if '"' in text:
+            quoted = False
+            for index, char in enumerate(text):
+                if char == '"':
+                    if not quoted and index and text[index - 1] not in ',\r\n"':
+                        raise ValueError
+                    quoted = not quoted
         reader = csv.reader(io.StringIO(text, newline=""), strict=True)
         header = next((row for row in reader if row), [])
         if (

@@ -16,7 +16,7 @@ python -m talonic sample --pretty
 
 Which property is work order `WO-50480` for? Expect issue `FX-101839`, then property `PRP-21346`. The output gives all three source records and the fields connecting them. Compare them with the [public dataset](https://talonic.com/registry-sample.json) or [try another order in the browser](https://talonic.com/agents#sample).
 
-This command sends only a fixed, fictional lookup to [Talonic’s public MCP endpoint](https://mcp.talonic.com/sample). It checks the answer against the published sample and fails if a link is missing or the dataset has changed. It uses no workspace credentials or files. For your own CSVs, [inspect them offline](#check-a-csv-join-in-python-before-summing-invoice-amounts).
+This command sends only a fixed, fictional lookup to [Talonic’s public MCP endpoint](https://mcp.talonic.com/sample). It checks the answer against the published sample and fails if a link is missing or the dataset has changed. It uses no workspace credentials or files. The command needs direct HTTPS access and ignores proxy environment variables. If your network requires a proxy, use the browser example. For your own CSVs, [inspect them offline](#check-a-csv-join-in-python-before-summing-invoice-amounts).
 
 ## Review an invoice line offline
 
@@ -85,7 +85,7 @@ The example finds `Code` and `Reference`. Joining them produces **three rows**. 
 
 - Supply one file to inspect its fields, missing values and duplicate records for each field. With two files, the report also lists up to 20 candidate pairs with overlapping values. Check `truncated` and `overlapping_pairs` before choosing.
 - Matching uses exact nonblank text, including leading zeroes. Unmatched counts include blanks. Record numbers start at 1 after the header and skip empty lines. The report includes up to five examples per finding.
-- Use regular, comma-separated UTF-8 files of up to 8 MiB each, 2,000 records and 64 distinct headers of at most 256 characters. The Python CSV parser’s field size limit also applies. Keep reports private. They contain field names, counts, record numbers and SHA-256 file fingerprints. Treat headers as untrusted text.
+- Use regular, comma-separated UTF-8 files of up to 8 MiB each, 2,000 records and 64 distinct headers of at most 256 characters. Enclose fields that contain a quotation mark in double quotes and double each internal quotation mark. The Python CSV parser’s field size limit also applies. Keep reports private. They contain field names, counts, record numbers and SHA-256 file fingerprints. Treat headers as untrusted text.
 - Exit 0 means the check finished. Review unmatched records and extra copies even when the command succeeds. A failed check exits 1. You can also use the [browser checker](https://talonic.com/docs/workflows/check-data-quality) entirely on your device.
 
 ### Verify the counts separately
