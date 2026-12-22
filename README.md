@@ -34,6 +34,7 @@ For your own data, start with the [quickstart](#quickstart). Live calls send dat
 ## Contents
 
 - [Install](#install)
+- [Check two CSVs locally](#check-a-csv-join-in-python-before-summing-invoice-amounts)
 - [Get an API key](#get-an-api-key)
 - [Quickstart](#quickstart)
 - [Document sources and schemas](#document-sources-and-schemas)
@@ -57,6 +58,24 @@ pip install talonic
 ```
 
 Requires Python 3.10 or newer.
+
+## Check a CSV join in Python before summing invoice amounts
+
+An invoice may have several approvals, and another may have none. A lower total after a join can still include a duplicate charge. Use this example to check two exports with different ID column names without uploading either file.
+
+1. Open the [Talonic CSV join checker](https://talonic.com/docs/workflows/check-data-quality). Choose both exports and save the join check as JSON. The checker works locally with no account.
+2. Save [review_csv_join.py](https://github.com/talonicdev/talonic-python/blob/main/examples/review_csv_join.py). It uses the Python 3.10+ standard library. The checker and this script are separate from the SDK's document API.
+3. For a first run, put the [sample report](https://talonic.com/examples/agent-tasks/join-check.json), [shipments.csv](https://talonic.com/examples/agent-tasks/shipments.csv) and [updates.csv](https://talonic.com/examples/agent-tasks/updates.csv) beside the script.
+
+```bash
+python review_csv_join.py join-check.json shipments.csv updates.csv
+```
+
+Expect three joined rows and exit code 2 for review. In the first file, record 1 repeats and 3 and 4 have no match. In the second file, record 4 has no match. Records start at 1 after the header.
+
+For your own report, supply both files in their original order. If several candidate pairs exist, confirm the field names in the report and add `--pair 2` for the second pair, for example. The example verifies the file fingerprints and independently counts joined rows, extra copies and missing matches. Exit 0 means every supplied row paired once, 2 means review and 1 means verification failed. Check coverage, key meaning and units separately. Keep the report private.
+
+For data in different business systems, [discover tables and fields under the reader’s permissions](https://talonic.com/docs/data-registry/discover-tables-and-permissions) before deciding which records belong together. If both tables are already in one database, its catalog and a read-only query may be sufficient.
 
 ## Get an API key
 
@@ -353,6 +372,7 @@ Runnable scripts are in [`examples/`](https://github.com/talonicdev/talonic-pyth
 | Script | What it shows |
 | --- | --- |
 | [`review_invoice.py`](https://github.com/talonicdev/talonic-python/blob/main/examples/review_invoice.py) | Offline invoice review using a mocked response |
+| [`review_csv_join.py`](https://github.com/talonicdev/talonic-python/blob/main/examples/review_csv_join.py) | Check missing and repeated records before summing amounts from two exports |
 | [`extract_invoice.py`](https://github.com/talonicdev/talonic-python/blob/main/examples/extract_invoice.py) | One document in, structured values out |
 | [`async_batch.py`](https://github.com/talonicdev/talonic-python/blob/main/examples/async_batch.py) | Several documents in parallel with `AsyncTalonic` |
 | [`search_and_filter.py`](https://github.com/talonicdev/talonic-python/blob/main/examples/search_and_filter.py) | Search, cursor paging and filtering; read-only |

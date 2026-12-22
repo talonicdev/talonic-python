@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Check the file fingerprints and row counts in a local CSV join report with `examples/review_csv_join.py`. No SDK, new dependency or account is required.
+
+## [0.1.5] - 2026-12-21
+
 ### Changed
 
 - Added an offline invoice review example. Live examples check extraction status before reading fields and the invoice example flags missing source evidence.

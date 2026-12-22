@@ -45,6 +45,8 @@ dev = [
 talonic = "talonic.cli:app"
 
 [project.urls]
+"CSV join example" = "https://talonic.com/docs/workflows/check-data-quality"
+"MCP schema discovery" = "https://talonic.com/docs/data-registry/discover-tables-and-permissions"
 Homepage = "https://talonic.com"
 Repository = "https://github.com/talonicdev/talonic-python"
 Documentation = "https://github.com/talonicdev/talonic-python#readme"
