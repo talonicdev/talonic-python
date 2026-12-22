@@ -10,13 +10,46 @@ from __future__ import annotations
 import builtins
 from collections.abc import Mapping
 from typing import Any, Literal, overload
+from urllib.parse import quote
 
 from talonic._http import AsyncTransport, SyncTransport
 from talonic._types.rate_limit import WithRateLimit
-from talonic.errors import TalonicValidationError
+from talonic.errors import TalonicError, TalonicValidationError
 from talonic.resources._base import compact
 
 Corrections = Mapping[str, Any] | builtins.list[Mapping[str, Any]]
+
+
+def _read_options(request_id: str | None, include_provenance: bool) -> dict[str, Any]:
+    # An empty request_id would select the current capture instead of a saved run.
+    if request_id is not None and (not isinstance(request_id, str) or not request_id.strip()):
+        raise TalonicValidationError(
+            message="request_id must be a non-empty string.", code="INVALID_REQUEST_ID"
+        )
+    if not isinstance(include_provenance, bool):
+        raise TalonicValidationError(
+            message="include_provenance must be a boolean.", code="INVALID_PROVENANCE_OPTION"
+        )
+    return compact(request_id=request_id, include_provenance="true" if include_provenance else None)
+
+
+def _checked_read(
+    result: WithRateLimit[Any], extraction_id: str, request_id: str | None
+) -> WithRateLimit[Any]:
+    # Older servers may ignore an unfamiliar query parameter. A different
+    # capture of the same invoice must never stand in for the one requested.
+    if request_id is not None:
+        body = result.data
+        if (
+            not isinstance(body, dict)
+            or body.get("request_id") != request_id
+            or body.get("id") != extraction_id
+        ):
+            raise TalonicError(
+                message="The response did not identify the requested extraction and schema run.",
+                code="EXTRACTION_RESULT_MISMATCH",
+            )
+    return result
 
 
 def _corrections_body(corrections: Corrections) -> dict[str, Any]:
@@ -72,8 +105,24 @@ class Extractions:
             ),
         )
 
-    def get(self, extraction_id: str) -> WithRateLimit[Any]:
-        return self._t.request("GET", f"/v1/extractions/{extraction_id}")
+    def get(
+        self,
+        extraction_id: str,
+        *,
+        request_id: str | None = None,
+        include_provenance: bool = False,
+    ) -> WithRateLimit[Any]:
+        """Read a capture, or a specific stored schema result by request_id.
+
+        Include field evidence when available. A missing stored result returns
+        404. A response for a different request raises TalonicError.
+        """
+        result = self._t.request(
+            "GET",
+            f"/v1/extractions/{quote(str(extraction_id), safe='')}",
+            params=_read_options(request_id, include_provenance),
+        )
+        return _checked_read(result, extraction_id, request_id)
 
     @overload
     def get_data(self, extraction_id: str) -> WithRateLimit[dict[str, Any]]: ...
@@ -131,8 +180,20 @@ class AsyncExtractions:
             ),
         )
 
-    async def get(self, extraction_id: str) -> WithRateLimit[Any]:
-        return await self._t.request("GET", f"/v1/extractions/{extraction_id}")
+    async def get(
+        self,
+        extraction_id: str,
+        *,
+        request_id: str | None = None,
+        include_provenance: bool = False,
+    ) -> WithRateLimit[Any]:
+        """Read a capture or stored schema result. See Extractions.get."""
+        result = await self._t.request(
+            "GET",
+            f"/v1/extractions/{quote(str(extraction_id), safe='')}",
+            params=_read_options(request_id, include_provenance),
+        )
+        return _checked_read(result, extraction_id, request_id)
 
     @overload
     async def get_data(self, extraction_id: str) -> WithRateLimit[dict[str, Any]]: ...

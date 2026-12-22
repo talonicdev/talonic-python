@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Read one saved schema result with `extractions.get(id, request_id=...)` and opt into field evidence with `include_provenance=True` on both clients. The offline example compares a saved invoice with its corrected capture.
+
+## [0.1.7] - 2026-12-22
+
+### Added
+
 - Verify a fictional work order against the public MCP sample with `talonic sample`. Inspect fields and check joins offline with `talonic inspect-csv`. Neither command requires an API key.
 
 ## [0.1.6] - 2026-12-22

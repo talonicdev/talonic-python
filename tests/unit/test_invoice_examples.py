@@ -5,9 +5,30 @@ import json
 import httpx
 import pytest
 
-from examples import async_batch, extract_invoice, review_invoice
+from examples import async_batch, extract_invoice, read_saved_invoice, review_invoice
 from talonic import AsyncTalonic, Talonic
 from tests.unit._multipart import parse_multipart
+
+
+def test_offline_saved_invoice_example(monkeypatch, capsys):
+    seen = []
+    original = read_saved_invoice.fixture
+
+    def inspect(request):
+        seen.append((request.method, dict(request.url.params)))
+        return original(request)
+
+    monkeypatch.setattr(read_saved_invoice, "fixture", inspect)
+    read_saved_invoice.main()
+    assert seen == [
+        ("GET", {"request_id": read_saved_invoice.REQUEST, "include_provenance": "true"}),
+        ("GET", {}),
+    ]
+    assert capsys.readouterr().out.splitlines() == [
+        "Saved result GBP 85",
+        "Current capture GBP 95",
+        "Review page 1 against 'B   GBP 95.00'",
+    ]
 
 
 def test_offline_request_and_citation(monkeypatch, capsys):
