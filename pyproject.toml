@@ -5,12 +5,12 @@ build-backend = "hatchling.build"
 [project]
 name = "talonic"
 dynamic = ["version"]
-description = "Official Talonic SDK for Python. Extract structured, schema-validated data from any document."
+description = "Official Talonic Python SDK. Extract structured data from documents, check CSV joins offline and verify a public MCP sample."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
 authors = [{ name = "Talonic GmbH", email = "info@talonic.ai" }]
-keywords = ["talonic", "ai", "document-extraction", "ocr", "structured-data", "pdf", "schema", "llm"]
+keywords = ["talonic", "ai", "document-extraction", "ocr", "structured-data", "pdf", "schema", "llm", "schema-discovery", "csv", "data-quality", "mcp"]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Intended Audience :: Developers",

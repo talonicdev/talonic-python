@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Verify a fictional work order against the public MCP sample with `talonic sample`. Inspect fields and check joins offline with `talonic inspect-csv`. Neither command requires an API key.
+
+## [0.1.6] - 2026-12-22
+
+### Added
+
 - Check the file fingerprints and row counts in a local CSV join report with `examples/review_csv_join.py`. No SDK, new dependency or account is required.
 
 ## [0.1.5] - 2026-12-21
