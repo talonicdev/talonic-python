@@ -221,3 +221,22 @@ def test_429_with_the_iso_reset_the_api_sends_carries_rate_limit(transport):
         transport.request("GET", "/v1/x")
     assert exc.value.rate_limit == RateLimitInfo(limit=1000, remaining=0, reset_at=1796169600)
     assert exc.value.code == "rate_limit_exceeded"
+
+
+@respx.mock
+def test_long_retry_after_is_raised_instead_of_slept(transport, monkeypatch):
+    def no_sleep(_seconds):
+        raise AssertionError("slept")
+
+    monkeypatch.setattr("time.sleep", no_sleep)
+    route = respx.get("https://api.talonic.com/v1/x").mock(
+        return_value=httpx.Response(
+            429,
+            json={"code": "RATE_LIMITED", "message": "later", "retryable": True},
+            headers={"Retry-After": "3600"},
+        )
+    )
+    with pytest.raises(TalonicRateLimitError) as caught:
+        transport.request("GET", "/v1/x")
+    assert caught.value.retry_after_seconds == 3600.0
+    assert route.call_count == 1

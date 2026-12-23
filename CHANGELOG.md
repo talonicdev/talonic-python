@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The SDK honors numeric `Retry-After` delays from zero to 60 seconds per wait. Longer delays raise immediately, with the requested seconds in `retry_after_seconds` on `TalonicRateLimitError` and `TalonicServerError`.
+
 ### Added
 
 - Read one saved schema result with `extractions.get(id, request_id=...)` and opt into field evidence with `include_provenance=True` on both clients. The offline example compares a saved invoice with its corrected capture.

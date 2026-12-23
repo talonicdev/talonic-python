@@ -63,3 +63,20 @@ def test_backoff_delay_respects_retry_after_header(base):
 
 def test_retry_after_missing_returns_none(base):
     assert base._retry_after_seconds(httpx.Headers()) is None
+
+
+@pytest.mark.parametrize("raw", ["-1", "nan", "inf", "soon"])
+def test_retry_after_ignores_unusable_values(base, raw):
+    assert base._retry_after_seconds(httpx.Headers({"Retry-After": raw})) is None
+
+
+def test_zero_retry_after_skips_backoff(base, monkeypatch):
+    monkeypatch.setattr(base, "_backoff_delay", lambda _: pytest.fail("unexpected backoff"))
+    assert base._retry_delay(httpx.Headers({"Retry-After": "0"}), 0) == 0.0
+
+
+def test_retry_delay_waits_up_to_a_minute_and_no_longer(base):
+    assert base._retry_delay(httpx.Headers({"Retry-After": "0.5"}), 0) == 0.5
+    assert base._retry_delay(httpx.Headers({"Retry-After": "60"}), 0) == 60.0
+    assert base._retry_delay(httpx.Headers({"Retry-After": "61"}), 0) is None
+    assert base._retry_delay(httpx.Headers(), 0) <= 0.5

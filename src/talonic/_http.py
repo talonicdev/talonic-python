@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json as _json_module
+import math
 import random
 import time
 from typing import Any, cast
@@ -23,6 +24,7 @@ from talonic.errors import (
     TalonicError,
     TalonicNetworkError,
     TalonicRateLimitError,
+    TalonicServerError,
     TalonicTimeoutError,
     classify_http_error,
 )
@@ -30,6 +32,8 @@ from talonic.errors import (
 _USER_AGENT = f"talonic-python/{__version__} httpx/{httpx.__version__}"
 _BACKOFF_CAP_SECONDS = 16.0
 _BACKOFF_BASE_SECONDS = 0.5
+# A longer wait is the caller's decision, never a silent sleep inside a request.
+_RETRY_AFTER_CAP_SECONDS = 60.0
 
 
 class BaseTransport:
@@ -89,17 +93,27 @@ class BaseTransport:
         return random.uniform(0, ceiling)
 
     def _retry_after_seconds(self, headers: httpx.Headers) -> float | None:
-        """Parse `Retry-After` header as seconds.
-
-        Integer form only; HTTP-date parsing not implemented in v0.1.
-        """
+        """Read a numeric delay in seconds. HTTP dates fall back to backoff."""
         raw = headers.get("Retry-After")
         if raw is None:
             return None
-        try:
-            return float(raw)
-        except ValueError:
+        return _seconds(raw)
+
+    def _retry_delay(self, headers: httpx.Headers, attempt: int) -> float | None:
+        """Seconds until the next attempt, or None when the API asks for more than the cap."""
+        asked = self._retry_after_seconds(headers)
+        if asked is not None and asked > _RETRY_AFTER_CAP_SECONDS:
             return None
+        return asked if asked is not None else self._backoff_delay(attempt)
+
+
+def _seconds(raw: str) -> float | None:
+    """A finite, non-negative number of seconds; anything else is None."""
+    try:
+        value = float(raw)
+    except ValueError:
+        return None
+    return value if math.isfinite(value) and value >= 0 else None
 
 
 def _json_object(response: httpx.Response) -> dict[str, Any]:
@@ -164,6 +178,8 @@ def _build_error(response: httpx.Response) -> TalonicError:
     }
     if cls is TalonicRateLimitError:
         kwargs["rate_limit"] = parse_rate_limit(response.headers)
+    if cls in (TalonicRateLimitError, TalonicServerError):
+        kwargs["retry_after_seconds"] = _seconds(response.headers.get("Retry-After", ""))
     return cls(**kwargs)
 
 
@@ -239,12 +255,11 @@ class SyncTransport(BaseTransport):
                 if self._should_retry_status(
                     response.status_code, body, resend_if_unsure
                 ) and self._should_retry_attempt(attempt):
-                    delay = self._retry_after_seconds(response.headers) or self._backoff_delay(
-                        attempt
-                    )
-                    time.sleep(delay)
-                    attempt += 1
-                    continue
+                    delay = self._retry_delay(response.headers, attempt)
+                    if delay is not None:
+                        time.sleep(delay)
+                        attempt += 1
+                        continue
                 raise _build_error(response)
 
             # Network/timeout fall-through:
@@ -327,12 +342,11 @@ class AsyncTransport(BaseTransport):
                 if self._should_retry_status(
                     response.status_code, body, resend_if_unsure
                 ) and self._should_retry_attempt(attempt):
-                    delay = self._retry_after_seconds(response.headers) or self._backoff_delay(
-                        attempt
-                    )
-                    await asyncio.sleep(delay)
-                    attempt += 1
-                    continue
+                    delay = self._retry_delay(response.headers, attempt)
+                    if delay is not None:
+                        await asyncio.sleep(delay)
+                        attempt += 1
+                        continue
                 raise _build_error(response)
 
             # Network/timeout fall-through:
