@@ -377,7 +377,7 @@ client = Talonic(
 )
 ```
 
-Requests are retried on `429`, on `500` to `504`, on network errors and on timeouts. The wait between attempts grows exponentially with random jitter and is capped at 16 seconds; a `Retry-After` header from the API takes precedence. When the API marks an error as not retryable, the SDK raises it at once. Set `max_retries=0` to turn retries off.
+Requests are retried on `429`, on `500` to `504`, on network errors and on timeouts. The wait between attempts grows exponentially with random jitter and is capped at 16 seconds; a `Retry-After` header from the API takes precedence. When it asks for more than 60 seconds, the SDK raises at once and the error's `retry_after_seconds` says how long to wait. When the API marks an error as not retryable, the SDK raises it at once. Set `max_retries=0` to turn retries off.
 
 `extract()` is the exception, because sending it twice would upload the document twice. It has its own, longer timeout (`extract_timeout`), since it waits while the document is read and extracted. It is sent again only when the API clearly did not start working on it: on `429`, on `503`, or when the connection could not be made. After a timeout, a broken connection or any other server error the SDK raises at once. The upload may already be processing; [Long documents](#long-documents) shows how to pick it up.
 

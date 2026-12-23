@@ -49,18 +49,26 @@ class TalonicValidationError(TalonicError):
 
 @dataclass
 class TalonicRateLimitError(TalonicError):
-    """429 — rate-limit hit after retries were exhausted.
+    """429: rate limit hit after all retries, or a requested wait of over 60 seconds.
 
     Attributes:
         rate_limit: Parsed RateLimitInfo from the 429 response (never None on a real 429).
+        retry_after_seconds: Wait the API asked for in `Retry-After`, if it named one.
     """
 
     rate_limit: RateLimitInfo | None = None
+    retry_after_seconds: float | None = None
 
 
 @dataclass
 class TalonicServerError(TalonicError):
-    """500 / 502 / 503 / 504 — retried, then surfaced."""
+    """500 / 502 / 503 / 504 — retried, then surfaced.
+
+    Attributes:
+        retry_after_seconds: Wait the API asked for in `Retry-After`, if it named one.
+    """
+
+    retry_after_seconds: float | None = None
 
 
 @dataclass

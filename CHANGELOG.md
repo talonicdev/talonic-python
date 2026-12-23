@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A `Retry-After` of more than 60 seconds no longer makes a call sleep that long. The SDK raises at once, and `retry_after_seconds` on `TalonicRateLimitError` and `TalonicServerError` carries the wait.
+
 ### Added
 
 - Read one saved schema result with `extractions.get(id, request_id=...)` and opt into field evidence with `include_provenance=True` on both clients. The offline example compares a saved invoice with its corrected capture.
