@@ -26,6 +26,7 @@ from talonic.errors import (
     TalonicRateLimitError,
     TalonicServerError,
     TalonicTimeoutError,
+    TalonicValidationError,
     classify_http_error,
 )
 
@@ -53,23 +54,23 @@ class BaseTransport:
         }
 
     def _should_retry_status(
-        self, status: int, body: dict[str, Any] | None, resend_if_unsure: bool = True
+        self,
+        status: int,
+        body: dict[str, Any] | None,
+        resend_if_unsure: bool = True,
+        *,
+        keyed: bool = False,
     ) -> bool:
-        """Status alone says retryable; but the API can opt out with `retryable: false`.
-
-        Calls that must not be duplicated (`resend_if_unsure=False`, i.e. `extract`)
-        are retried only on 429 and 503, where the API answered before starting
-        the work. A 500, 502 or 504 can come from a gateway after the upload
-        arrived and is being processed, so those are raised instead.
-        """
+        """A gateway can return any 5xx, including 503, after the upload arrived."""
         if body is not None:
             nested = body.get("error")
-            flag = nested.get("retryable") if isinstance(nested, dict) else body.get("retryable")
-            if flag is False:
+            if body.get("retryable") is False or (
+                isinstance(nested, dict) and nested.get("retryable") is False
+            ):
                 return False
-        if not resend_if_unsure:
-            return status in (429, 503)
-        return status == 429 or 500 <= status <= 504
+        if status == 409:
+            return keyed and _error_code(body or {}) == "idempotency_request_in_progress"
+        return status == 429 or (resend_if_unsure and 500 <= status <= 504)
 
     def _should_retry_attempt(self, attempt: int) -> bool:
         """Attempt 0 is the first request; we retry up to max_retries times."""
@@ -78,7 +79,7 @@ class BaseTransport:
     def _may_resend_after_failure(self, exc: httpx.TransportError, resend_if_unsure: bool) -> bool:
         """Whether a request that failed without an answer may be sent again.
 
-        Calls that upload work (`extract`) pass `resend_if_unsure=False`: once the
+        Unkeyed uploads pass `resend_if_unsure=False`: once the
         request is on the wire the server may still be processing it, and a second
         send would upload the document twice. A failure to connect (or to get a
         free connection) means nothing was sent, so that is always safe to retry.
@@ -138,6 +139,16 @@ def _parse_success(response: httpx.Response) -> Any:  # noqa: ANN401
         return response.text
 
 
+def _error_code(body: dict[str, Any]) -> str:
+    """Use the same wire code for deciding a retry and reporting the final error."""
+    nested = body.get("error")
+    source = nested if isinstance(nested, dict) else body
+    code = source.get("code")
+    if isinstance(code, str) and code:
+        return code
+    return nested if isinstance(nested, str) else ""
+
+
 def _build_error(response: httpx.Response) -> TalonicError:
     """Map an HTTP response to the right TalonicError subclass.
 
@@ -157,14 +168,7 @@ def _build_error(response: httpx.Response) -> TalonicError:
     else:
         message = response.text or response.reason_phrase or f"HTTP {response.status_code}"
 
-    raw_code = source.get("code")
-    if isinstance(raw_code, str) and raw_code:
-        code = raw_code
-    elif isinstance(nested, str):
-        code = nested
-    else:
-        code = ""
-
+    code = _error_code(body)
     request_id = (
         source.get("request_id") or body.get("request_id") or response.headers.get("x-request-id")
     )
@@ -178,6 +182,12 @@ def _build_error(response: httpx.Response) -> TalonicError:
     }
     if cls is TalonicRateLimitError:
         kwargs["rate_limit"] = parse_rate_limit(response.headers)
+    if cls is TalonicValidationError and response.status_code == 409:
+        kwargs["retry_after_seconds"] = _seconds(response.headers.get("Retry-After", ""))
+        if code == "idempotent_result_unavailable":
+            document_id = source.get("document_id") or body.get("document_id")
+            if isinstance(document_id, str) and document_id:
+                kwargs["document_id"] = document_id
     if cls in (TalonicRateLimitError, TalonicServerError):
         kwargs["retry_after_seconds"] = _seconds(response.headers.get("Retry-After", ""))
     return cls(**kwargs)
@@ -215,10 +225,13 @@ class SyncTransport(BaseTransport):
         data: dict[str, Any] | None = None,
         timeout: float | None = None,
         resend_if_unsure: bool = True,
+        idempotency_key: str | None = None,
     ) -> WithRateLimit[Any]:
         # Serialize JSON manually so we control formatting (spaces after separators).
         content: bytes | None = None
         extra_headers: dict[str, str] = {}
+        if idempotency_key is not None:
+            extra_headers["Idempotency-Key"] = idempotency_key
         if json is not None:
             content = _json_module.dumps(json).encode()
             extra_headers["Content-Type"] = "application/json"
@@ -240,7 +253,9 @@ class SyncTransport(BaseTransport):
                 last_exc = TalonicTimeoutError(message=str(exc), code="TIMEOUT")
                 if not self._may_resend_after_failure(exc, resend_if_unsure):
                     raise last_exc from exc
-            except httpx.NetworkError as exc:
+            except (httpx.NetworkError, httpx.RemoteProtocolError) as exc:
+                if isinstance(exc, httpx.RemoteProtocolError) and path != "/v1/extract":
+                    raise
                 last_exc = TalonicNetworkError(message=str(exc), code="NETWORK")
                 if not self._may_resend_after_failure(exc, resend_if_unsure):
                     raise last_exc from exc
@@ -253,7 +268,7 @@ class SyncTransport(BaseTransport):
                     )
                 body = _json_object(response)
                 if self._should_retry_status(
-                    response.status_code, body, resend_if_unsure
+                    response.status_code, body, resend_if_unsure, keyed=idempotency_key is not None
                 ) and self._should_retry_attempt(attempt):
                     delay = self._retry_delay(response.headers, attempt)
                     if delay is not None:
@@ -302,10 +317,13 @@ class AsyncTransport(BaseTransport):
         data: dict[str, Any] | None = None,
         timeout: float | None = None,
         resend_if_unsure: bool = True,
+        idempotency_key: str | None = None,
     ) -> WithRateLimit[Any]:
         # Serialize JSON manually so we control formatting (spaces after separators).
         content: bytes | None = None
         extra_headers: dict[str, str] = {}
+        if idempotency_key is not None:
+            extra_headers["Idempotency-Key"] = idempotency_key
         if json is not None:
             content = _json_module.dumps(json).encode()
             extra_headers["Content-Type"] = "application/json"
@@ -327,7 +345,9 @@ class AsyncTransport(BaseTransport):
                 last_exc = TalonicTimeoutError(message=str(exc), code="TIMEOUT")
                 if not self._may_resend_after_failure(exc, resend_if_unsure):
                     raise last_exc from exc
-            except httpx.NetworkError as exc:
+            except (httpx.NetworkError, httpx.RemoteProtocolError) as exc:
+                if isinstance(exc, httpx.RemoteProtocolError) and path != "/v1/extract":
+                    raise
                 last_exc = TalonicNetworkError(message=str(exc), code="NETWORK")
                 if not self._may_resend_after_failure(exc, resend_if_unsure):
                     raise last_exc from exc
@@ -340,7 +360,7 @@ class AsyncTransport(BaseTransport):
                     )
                 body = _json_object(response)
                 if self._should_retry_status(
-                    response.status_code, body, resend_if_unsure
+                    response.status_code, body, resend_if_unsure, keyed=idempotency_key is not None
                 ) and self._should_retry_attempt(attempt):
                     delay = self._retry_delay(response.headers, attempt)
                     if delay is not None:

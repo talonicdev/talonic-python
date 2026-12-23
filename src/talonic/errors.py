@@ -44,7 +44,14 @@ class TalonicNotFoundError(TalonicError):
 
 @dataclass
 class TalonicValidationError(TalonicError):
-    """400 / 409 / 413 / 422 — request was rejected for shape or business-rule reasons."""
+    """400 / 409 / 413 / 422: invalid input or a conflicting request.
+
+    A 409 can carry the server's requested wait or the document ID for a
+    stored extraction whose original result is no longer available.
+    """
+
+    retry_after_seconds: float | None = None
+    document_id: str | None = None
 
 
 @dataclass
