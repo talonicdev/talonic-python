@@ -89,10 +89,10 @@ def test_extract_is_retried_when_the_connection_was_never_made():
 
 
 @respx.mock
-def test_extract_is_still_retried_on_a_server_error():
+def test_keyed_extract_can_retry_a_server_error():
     extract = respx.post(EXTRACT_URL).mock(side_effect=[httpx.Response(503), _ok()])
     with Talonic(api_key="tlnc_x", max_retries=3) as c:
-        r = c.extract(document_id="doc_1", schema=SCHEMA)
+        r = c.extract(document_id="doc_1", schema=SCHEMA, idempotency_key="job-1")
     assert r.data["status"] == "complete"
     assert extract.call_count == 2
 
@@ -137,7 +137,7 @@ async def test_async_extract_is_retried_when_the_connection_was_never_made():
 # --- extract() is sent again only when the API clearly did not start working on it ---
 
 
-@pytest.mark.parametrize("status", [500, 502, 504])
+@pytest.mark.parametrize("status", [500, 502, 503, 504])
 @respx.mock
 def test_extract_is_not_sent_again_after_an_ambiguous_server_error(status):
     """A gateway can answer 5xx after the upload arrived and is being processed."""

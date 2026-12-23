@@ -189,6 +189,7 @@ Optional arguments:
 | --- | --- |
 | `instructions` | Free-text guidance, for example `"Amounts are in EUR. Use the gross total."` |
 | `include_markdown=True` | Adds the document's text as markdown under `response["markdown"]` |
+| `idempotency_key` | A unique key for one job. Save it before the [first upload](#recover-an-interrupted-upload). |
 | `include_provenance=True` | Requests field evidence in `response.get("provenance")`. A value may have no page or source text. |
 | `options` | A dict of extraction options, passed to the API as is (see the [extract reference](https://talonic.com/docs/api/post-extract)) |
 | `content_type` | Overrides the file type the SDK derives from the file extension |
@@ -381,7 +382,27 @@ The SDK normally retries `429`, `500` to `504`, network errors and timeouts. Set
 
 A numeric `Retry-After` tells the SDK how many seconds to wait. Zero allows an immediate retry. A delay over 60 seconds raises the error immediately and `retry_after_seconds` carries the requested delay. The limit applies to each wait. A call with multiple attempts can take longer. Without a usable numeric value, including when the header contains an HTTP date, the SDK uses exponential backoff with random jitter capped at 16 seconds.
 
-`extract()` is the exception, because sending it twice would upload the document twice. It has its own, longer timeout (`extract_timeout`), since it waits while the document is read and extracted. It is sent again only when the API clearly did not start working on it: on `429`, on `503`, or when the connection could not be made. After a timeout, a broken connection or any other server error the SDK raises at once. The upload may already be processing; [Long documents](#long-documents) shows how to pick it up.
+`extract()` has a separate `extract_timeout` for each attempt. Without an idempotency key it only retries an eligible `429` or a failure to establish a connection. A gateway can send a `503` after the upload arrived. After a lost reply, check the [original operation](#long-documents) before starting more work.
+
+### Recover an interrupted upload
+
+For jobs that need automatic recovery, save a unique key with the job before the first request. Use the same key for the same file, schema and options in both the sync and async clients. Start a new job with a new key. Python accepts 1 to 64 visible ASCII characters without spaces.
+
+```python
+import os
+from talonic import Talonic
+
+# Set this from the saved job. A missing key stops this example before the upload.
+key = os.environ["TALONIC_OPERATION_KEY"]
+with Talonic() as client:
+    result = client.extract(
+        file_path="invoice.pdf",
+        schema={"type": "object", "properties": {"total": {"type": "number"}}},
+        idempotency_key=key,
+    ).data
+```
+
+With a key the client can retry an eligible server error, a lost reply or `409 idempotency_request_in_progress`. The usual retry count and delay limits still apply. If the result is `processing`, follow the [polling steps](#long-documents). If the server returns `409 idempotent_result_unavailable`, the SDK stops. Check the `document_id` and `request_id` on `TalonicValidationError`. Only start a new extraction if it is needed. Use the existing document ID and a new key for that new operation. See [replay behavior](https://talonic.com/docs/idempotency).
 
 ## Errors
 

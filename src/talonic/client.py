@@ -46,6 +46,20 @@ def _field(name: str, value: str) -> _Part:
     return (name, (None, value, None))
 
 
+def _validate_operation_key(key: str | None) -> None:
+    # Validate before reading a file. Never trim a key or silently send an unkeyed upload.
+    if key is not None and (
+        not isinstance(key, str)
+        or not 1 <= len(key) <= 64
+        or not key.isascii()
+        or not key.isprintable()
+        or " " in key
+    ):
+        raise ExtractInputError(
+            "idempotency_key must contain 1 to 64 visible ASCII characters without spaces."
+        )
+
+
 def _build_extract_multipart(
     *,
     file_path: str | None,
@@ -211,6 +225,7 @@ class Talonic:
         options: dict[str, Any] | None = None,
         include_markdown: bool = False,
         include_provenance: bool = False,
+        idempotency_key: str | None = None,
     ) -> WithRateLimit[Any]:
         """Extract structured data from one document.
 
@@ -219,12 +234,13 @@ class Talonic:
         saved `schema_id`. The payload is in `.data` (`.data["data"]` holds the
         extracted values, `.data["confidence"]` the per-field confidence).
 
-        Waits up to the client's `extract_timeout` (300 seconds by default). The
-        call is sent again only when the API clearly did not start working on it
-        (429, 503, or the connection could not be made). After a timeout, a broken
-        connection or another server error it raises at once, so a slow extraction
-        never uploads the document twice.
+        Each attempt uses `extract_timeout` (300 seconds by default). Without
+        a key, only rate limits and connection failures before sending can retry.
+        For recovery after a lost reply, save a unique `idempotency_key` before
+        the first call. Reuse it only for the same document, schema and options.
+        A key is 1 to 64 visible ASCII characters without spaces.
         """
+        _validate_operation_key(idempotency_key)
         parts = _build_extract_multipart(
             file_path=os.fspath(file_path) if file_path is not None else None,
             file_url=file_url,
@@ -244,7 +260,8 @@ class Talonic:
             "/v1/extract",
             files=parts,
             timeout=self._config.extract_timeout,
-            resend_if_unsure=False,
+            idempotency_key=idempotency_key,
+            resend_if_unsure=idempotency_key is not None,
         )
 
     def search(self, query: str, *, limit: int | None = None) -> WithRateLimit[Any]:
@@ -310,6 +327,7 @@ class AsyncTalonic:
         options: dict[str, Any] | None = None,
         include_markdown: bool = False,
         include_provenance: bool = False,
+        idempotency_key: str | None = None,
     ) -> WithRateLimit[Any]:
         """Extract structured data from one document.
 
@@ -318,12 +336,13 @@ class AsyncTalonic:
         saved `schema_id`. The payload is in `.data` (`.data["data"]` holds the
         extracted values, `.data["confidence"]` the per-field confidence).
 
-        Waits up to the client's `extract_timeout` (300 seconds by default). The
-        call is sent again only when the API clearly did not start working on it
-        (429, 503, or the connection could not be made). After a timeout, a broken
-        connection or another server error it raises at once, so a slow extraction
-        never uploads the document twice.
+        Each attempt uses `extract_timeout` (300 seconds by default). Without
+        a key, only rate limits and connection failures before sending can retry.
+        For recovery after a lost reply, save a unique `idempotency_key` before
+        the first call. Reuse it only for the same document, schema and options.
+        A key is 1 to 64 visible ASCII characters without spaces.
         """
+        _validate_operation_key(idempotency_key)
         parts = _build_extract_multipart(
             file_path=os.fspath(file_path) if file_path is not None else None,
             file_url=file_url,
@@ -343,7 +362,8 @@ class AsyncTalonic:
             "/v1/extract",
             files=parts,
             timeout=self._config.extract_timeout,
-            resend_if_unsure=False,
+            idempotency_key=idempotency_key,
+            resend_if_unsure=idempotency_key is not None,
         )
 
     async def search(self, query: str, *, limit: int | None = None) -> WithRateLimit[Any]:
