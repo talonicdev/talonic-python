@@ -93,10 +93,7 @@ class BaseTransport:
         return random.uniform(0, ceiling)
 
     def _retry_after_seconds(self, headers: httpx.Headers) -> float | None:
-        """Parse `Retry-After` header as seconds.
-
-        Integer form only; HTTP-date parsing not implemented in v0.1.
-        """
+        """Read a numeric delay in seconds. HTTP dates fall back to backoff."""
         raw = headers.get("Retry-After")
         if raw is None:
             return None
@@ -107,7 +104,7 @@ class BaseTransport:
         asked = self._retry_after_seconds(headers)
         if asked is not None and asked > _RETRY_AFTER_CAP_SECONDS:
             return None
-        return asked or self._backoff_delay(attempt)
+        return asked if asked is not None else self._backoff_delay(attempt)
 
 
 def _seconds(raw: str) -> float | None:

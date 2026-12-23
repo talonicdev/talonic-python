@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- A `Retry-After` of more than 60 seconds no longer makes a call sleep that long. The SDK raises at once, and `retry_after_seconds` on `TalonicRateLimitError` and `TalonicServerError` carries the wait.
+- The SDK honors numeric `Retry-After` delays from zero to 60 seconds per wait. Longer delays raise immediately, with the requested seconds in `retry_after_seconds` on `TalonicRateLimitError` and `TalonicServerError`.
 
 ### Added
 
