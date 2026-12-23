@@ -7,15 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-
-- An extraction without a key now stops on HTTP 503. A gateway may have lost the response after the document arrived.
-
-- The SDK honors numeric `Retry-After` delays from zero to 60 seconds per wait. Longer delays raise immediately, with the requested seconds in `retry_after_seconds` on `TalonicRateLimitError` and `TalonicServerError`.
+## [0.1.10] - 2026-12-23
 
 ### Added
 
 - Both Python clients accept `idempotency_key` on `extract()`. Supply a saved key on the first attempt to recover from a lost reply or a busy operation. A missing stored result stops retries and returns the request and document IDs on the error.
+
+### Fixed
+
+- An extraction without a key now stops on HTTP 503. A gateway may have lost the response after the document arrived.
+
+## [0.1.9] - 2026-12-23
+
+### Fixed
+
+- The SDK honors numeric `Retry-After` delays from zero to 60 seconds per wait. Longer delays raise immediately, with the requested seconds in `retry_after_seconds` on `TalonicRateLimitError` and `TalonicServerError`.
+
+## [0.1.8] - 2026-12-22
+
+### Added
+
 - Read one saved schema result with `extractions.get(id, request_id=...)` and opt into field evidence with `include_provenance=True` on both clients. The offline example compares a saved invoice with its corrected capture.
 
 ## [0.1.7] - 2026-12-22
