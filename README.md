@@ -2,6 +2,8 @@
 
 Extract structured data from invoices and other documents with the official Talonic Python SDK. Define a JSON Schema, check whether processing has finished and inspect the source text behind an amount.
 
+**Already have structured rows?** Try the separate [experimental Python store](https://github.com/talonicdev/.github/tree/main/examples/local-store) for a private single-user project. Reopen a saved row and recheck its evidence after a correction. It uses Python 3.10+ and SQLite without an API key. To check two CSVs and export selected columns, [run the offline project](https://github.com/talonicdev/.github/tree/dc3db6a8e2d296d77ed9c3782e99ad66dbe55ac7/examples/local-check).
+
 [![PyPI](https://img.shields.io/pypi/v/talonic.svg)](https://pypi.org/project/talonic/)
 [![Python](https://img.shields.io/pypi/pyversions/talonic.svg)](https://pypi.org/project/talonic/)
 [![CI](https://github.com/talonicdev/talonic-python/actions/workflows/ci.yml/badge.svg)](https://github.com/talonicdev/talonic-python/actions/workflows/ci.yml)
