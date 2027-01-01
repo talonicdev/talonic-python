@@ -314,9 +314,14 @@ For JavaScript, check the installed version of [`@talonic/node`](https://github.
 hits = client.search("indemnification", limit=5).data
 hits["documents"]
 
-# List documents, newest first, and page with a cursor
-page = client.documents.list(limit=20, status="completed").data
-older = client.documents.list(limit=20, cursor=page["pagination"]["next_cursor"]).data
+# List every completed document. Keep the filters and order the same on each page.
+# Extractions and jobs page the same way.
+query = {"limit": 100, "status": "completed", "order": "desc"}
+page = client.documents.list(**query).data
+documents = list(page["data"])
+while cursor := page["pagination"]["next_cursor"]:
+    page = client.documents.list(**query, cursor=cursor).data
+    documents.extend(page["data"])
 
 # Read a document's text as markdown
 markdown = client.documents.get_markdown(document_id).data["markdown"]
@@ -347,6 +352,8 @@ client.credits.get_balance().data["balance_credits"]
 client.usage.get_by_function(30).data["by_function"]
 client.pricing.get().data["units"]
 ```
+
+Document, extraction and job lists accept a `limit` from 1 to 100. Pass `next_cursor` back exactly as received. A null cursor marks the last page. `documents.filter()` uses a `page` number starting at 1 and accepts a `limit` up to 500.
 
 ## Command line
 
