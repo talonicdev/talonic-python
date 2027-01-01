@@ -34,7 +34,7 @@ Expect `B · 85 GBP · check page 1 against 'B   GBP 85.00'`. The example sends 
 To see why saving the request ID matters, try [the corrected invoice](#read-the-original-schema-result-after-a-correction). For your own data, start with the [quickstart](#quickstart). Live calls send data to your workspace and may cost credits. Use only documents you are authorized to process.
 
 - **Sync and async clients** with the same methods: `Talonic` and `AsyncTalonic`.
-- **28 operations**: extract, search, documents, extractions, fields, schemas, batch jobs, credits, pricing and usage.
+- **31 operations**: extract, search, documents, extractions, fields, schemas, batch jobs, credits, pricing, usage and [webhook receipts](#test-a-webhook-and-read-its-receipt).
 - **Retries built in**, with exponential backoff, and one exception class per kind of failure.
 - **Typed** (`py.typed`, checked with `mypy --strict`).
 - **A `talonic` command line tool** for quick checks and shell scripts.
@@ -304,6 +304,7 @@ Both clients work as context managers. Outside a `with` block, call `client.clos
 | `client.credits` | `get_balance` |
 | `client.pricing` | `get` |
 | `client.usage` | `get_by_function` |
+| `client.webhooks` | `test`, `deliveries`, `delivery` ([needs a matching server](#test-a-webhook-and-read-its-receipt)) |
 
 For JavaScript, check the installed version of [`@talonic/node`](https://github.com/talonicdev/talonic-node). The full HTTP API is documented at [talonic.com/docs/api](https://talonic.com/docs/api).
 
@@ -314,9 +315,14 @@ For JavaScript, check the installed version of [`@talonic/node`](https://github.
 hits = client.search("indemnification", limit=5).data
 hits["documents"]
 
-# List documents, newest first, and page with a cursor
-page = client.documents.list(limit=20, status="completed").data
-older = client.documents.list(limit=20, cursor=page["pagination"]["next_cursor"]).data
+# List every completed document. Keep the filters and order the same on each page.
+# Extractions and jobs page the same way.
+query = {"limit": 100, "status": "completed", "order": "desc"}
+page = client.documents.list(**query).data
+documents = list(page["data"])
+while cursor := page["pagination"]["next_cursor"]:
+    page = client.documents.list(**query, cursor=cursor).data
+    documents.extend(page["data"])
 
 # Read a document's text as markdown
 markdown = client.documents.get_markdown(document_id).data["markdown"]
@@ -347,6 +353,42 @@ client.credits.get_balance().data["balance_credits"]
 client.usage.get_by_function(30).data["by_function"]
 client.pricing.get().data["units"]
 ```
+
+Document, extraction and job lists accept a `limit` from 1 to 100. Pass `next_cursor` back exactly as received. A null cursor marks the last page. `documents.filter()` uses a `page` number starting at 1 and accepts a `limit` up to 500.
+
+### Test a webhook and read its receipt
+
+Check that a registered webhook works before a real event depends on it. These are candidate routes and require a Talonic server that provides them. A server without them typically answers `404`, which raises `TalonicNotFoundError`. A missing webhook or receipt raises the same error.
+
+```python
+import os
+
+# Save this key before the first call. Use the same key for every retry of this test.
+key = os.environ["WEBHOOK_TEST_KEY"]
+receipt = client.webhooks.test(webhook_id, idempotency_key=key).data
+
+# Read the receipt again later
+receipt = client.webhooks.delivery(webhook_id, receipt["delivery_id"]).data
+print(receipt["status"], receipt["http_status"], receipt["failure_reason"])
+
+# Read the delivery history
+page = client.webhooks.deliveries(webhook_id, limit=20).data
+receipts = list(page["data"])
+while cursor := page["pagination"]["next_cursor"]:
+    page = client.webhooks.deliveries(webhook_id, limit=20, cursor=cursor).data
+    receipts.extend(page["data"])
+```
+
+- `test()` sends a `webhook.test` event to the URL registered on an active webhook. It accepts no other URL or payload and leaves the subscribed events unchanged. A workspace can send 5 tests per 10 minutes.
+- An accepted test returns HTTP 202. Read `status` on the receipt for the outcome: `pending`, `unknown`, `failed` or `delivered`.
+- `unknown` means the event may have arrived. Check your receiver and read the receipt again. A new key sends another event.
+- The key is 1 to 64 visible ASCII characters without spaces. Automatic retries send the same key, and the server uses it to return the original test.
+- Reading receipts needs the events read scope. Sending a test needs the events write scope and permission to manage integrations.
+- An invalid ID, limit, cursor or key raises `TalonicValidationError` before any request is sent.
+
+If the service accepts a test but its reply is empty, malformed or belongs to another webhook, the SDK reports `WEBHOOK_TEST_UNCONFIRMED`. The receiver may already have the event. Keep the same idempotency key when checking again.
+
+`WebhookReceipt` and `WebhookReceiptPage` can be imported from `talonic` for type annotations.
 
 ## Command line
 
@@ -382,7 +424,9 @@ client = Talonic(
 
 The SDK normally retries `429`, `500` to `504`, network errors and timeouts. Set `max_retries=0` to turn retries off. If the API marks an error as non-retryable, the SDK raises it immediately.
 
-A numeric `Retry-After` tells the SDK how many seconds to wait. Zero allows an immediate retry. A delay over 60 seconds raises the error immediately and `retry_after_seconds` carries the requested delay. The limit applies to each wait. A call with multiple attempts can take longer. Without a usable numeric value, including when the header contains an HTTP date, the SDK uses exponential backoff with random jitter capped at 16 seconds.
+`Retry-After` tells the SDK how long to wait, as a number of seconds or an HTTP date. Zero seconds allows an immediate retry. A delay over 60 seconds raises the error immediately and `retry_after_seconds` carries the requested delay. The limit applies to each wait. A call with multiple attempts can take longer. Without a usable value, or when the date has passed, the SDK uses exponential backoff with random jitter capped at 16 seconds.
+
+If reading an accepted job raises `TalonicRateLimitError`, keep the job ID and read the same job again after `retry_after_seconds`. If that value is `None`, check `rate_limit.reset_at` when `rate_limit` is present. Creating another job starts new work.
 
 `extract()` has a separate `extract_timeout` for each attempt. Without an idempotency key it only retries an eligible `429` or a failure to establish a connection. A gateway can send a `503` after the upload arrived. After a lost reply, check the [original operation](#long-documents) before starting more work.
 
@@ -415,7 +459,7 @@ Every failure raises a subclass of `TalonicError`:
 | `TalonicAuthError` | `401`, `403`: missing, invalid or under-scoped key |
 | `TalonicNotFoundError` | `404` |
 | `TalonicValidationError` | `400`, `409`, `413`, `422`: the request was rejected |
-| `TalonicRateLimitError` | `429`, after retries ran out |
+| `TalonicRateLimitError` | `429`, after retries ran out or when the requested wait is over 60 seconds |
 | `TalonicServerError` | `5xx`, after retries ran out |
 | `TalonicNetworkError` | DNS, connection or TLS failures |
 | `TalonicTimeoutError` | The request took longer than `timeout` |

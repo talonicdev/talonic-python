@@ -88,7 +88,11 @@ class Documents:
         after: str | None = None,
         before: str | None = None,
     ) -> WithRateLimit[Any]:
-        """List documents, newest first. Page forward with `pagination.next_cursor`."""
+        """List documents, newest first. `limit` is 1 to 100.
+
+        Pass `pagination.next_cursor` unchanged as `cursor` with the same filters
+        and order to read the next page. A null cursor marks the last page.
+        """
         return self._t.request(
             "GET",
             "/v1/documents",
@@ -163,7 +167,7 @@ class AsyncDocuments:
         after: str | None = None,
         before: str | None = None,
     ) -> WithRateLimit[Any]:
-        """List documents, newest first. Page forward with `pagination.next_cursor`."""
+        """List documents, newest first. See `Documents.list` for paging."""
         return await self._t.request(
             "GET",
             "/v1/documents",

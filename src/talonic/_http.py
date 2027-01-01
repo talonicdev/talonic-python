@@ -12,6 +12,8 @@ import json as _json_module
 import math
 import random
 import time
+from datetime import timezone
+from email.utils import parsedate_to_datetime
 from typing import Any, cast
 
 import httpx
@@ -94,11 +96,8 @@ class BaseTransport:
         return random.uniform(0, ceiling)
 
     def _retry_after_seconds(self, headers: httpx.Headers) -> float | None:
-        """Read a numeric delay in seconds. HTTP dates fall back to backoff."""
-        raw = headers.get("Retry-After")
-        if raw is None:
-            return None
-        return _seconds(raw)
+        """Read the requested delay in seconds, sent as a number or an HTTP date."""
+        return _parse_retry_after(headers)
 
     def _retry_delay(self, headers: httpx.Headers, attempt: int) -> float | None:
         """Seconds until the next attempt, or None when the API asks for more than the cap."""
@@ -115,6 +114,36 @@ def _seconds(raw: str) -> float | None:
     except ValueError:
         return None
     return value if math.isfinite(value) and value >= 0 else None
+
+
+def _http_date(raw: str) -> float | None:
+    """Epoch seconds from an HTTP date, or None when it cannot be read."""
+    try:
+        moment = parsedate_to_datetime(raw)
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=timezone.utc)
+        return moment.timestamp()
+    except (IndexError, OverflowError, TypeError, ValueError):
+        return None
+
+
+def _parse_retry_after(headers: httpx.Headers) -> float | None:
+    """Seconds the API asked the caller to wait, or None without a usable value.
+
+    A date is measured from the response's own `Date` header when present, so a
+    wrong local clock cannot shorten the wait. A date that has passed returns
+    None and the caller falls back to backoff.
+    """
+    raw = headers.get("Retry-After", "")
+    seconds = _seconds(raw)
+    if seconds is not None:
+        return seconds
+    until = _http_date(raw)
+    if until is None:
+        return None
+    sent_at = _http_date(headers.get("Date", ""))
+    wait = until - (sent_at if sent_at is not None else time.time())
+    return wait if wait > 0 else None
 
 
 def _json_object(response: httpx.Response) -> dict[str, Any]:
@@ -183,13 +212,13 @@ def _build_error(response: httpx.Response) -> TalonicError:
     if cls is TalonicRateLimitError:
         kwargs["rate_limit"] = parse_rate_limit(response.headers)
     if cls is TalonicValidationError and response.status_code == 409:
-        kwargs["retry_after_seconds"] = _seconds(response.headers.get("Retry-After", ""))
+        kwargs["retry_after_seconds"] = _parse_retry_after(response.headers)
         if code == "idempotent_result_unavailable":
             document_id = source.get("document_id") or body.get("document_id")
             if isinstance(document_id, str) and document_id:
                 kwargs["document_id"] = document_id
     if cls in (TalonicRateLimitError, TalonicServerError):
-        kwargs["retry_after_seconds"] = _seconds(response.headers.get("Retry-After", ""))
+        kwargs["retry_after_seconds"] = _parse_retry_after(response.headers)
     return cls(**kwargs)
 
 
@@ -254,7 +283,11 @@ class SyncTransport(BaseTransport):
                 if not self._may_resend_after_failure(exc, resend_if_unsure):
                     raise last_exc from exc
             except (httpx.NetworkError, httpx.RemoteProtocolError) as exc:
-                if isinstance(exc, httpx.RemoteProtocolError) and path != "/v1/extract":
+                if (
+                    isinstance(exc, httpx.RemoteProtocolError)
+                    and path != "/v1/extract"
+                    and idempotency_key is None
+                ):
                     raise
                 last_exc = TalonicNetworkError(message=str(exc), code="NETWORK")
                 if not self._may_resend_after_failure(exc, resend_if_unsure):
@@ -346,7 +379,11 @@ class AsyncTransport(BaseTransport):
                 if not self._may_resend_after_failure(exc, resend_if_unsure):
                     raise last_exc from exc
             except (httpx.NetworkError, httpx.RemoteProtocolError) as exc:
-                if isinstance(exc, httpx.RemoteProtocolError) and path != "/v1/extract":
+                if (
+                    isinstance(exc, httpx.RemoteProtocolError)
+                    and path != "/v1/extract"
+                    and idempotency_key is None
+                ):
                     raise
                 last_exc = TalonicNetworkError(message=str(exc), code="NETWORK")
                 if not self._may_resend_after_failure(exc, resend_if_unsure):

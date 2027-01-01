@@ -17,6 +17,7 @@ from talonic._config import TalonicConfig
 from talonic._http import AsyncTransport, SyncTransport
 from talonic._types.extract_input import ExtractInputError, normalize_extract_input
 from talonic._types.rate_limit import WithRateLimit
+from talonic.resources._base import is_operation_key
 from talonic.resources.credits import AsyncCredits, Credits
 from talonic.resources.documents import AsyncDocuments, Documents
 from talonic.resources.extractions import AsyncExtractions, Extractions
@@ -25,6 +26,7 @@ from talonic.resources.jobs import AsyncJobs, Jobs
 from talonic.resources.pricing import AsyncPricing, Pricing
 from talonic.resources.schemas import AsyncSchemas, Schemas
 from talonic.resources.usage import AsyncUsage, Usage
+from talonic.resources.webhooks import AsyncWebhooks, Webhooks
 
 
 def _normalize_schema(schema: dict[str, Any]) -> dict[str, Any]:
@@ -48,13 +50,7 @@ def _field(name: str, value: str) -> _Part:
 
 def _validate_operation_key(key: str | None) -> None:
     # Validate before reading a file. Never trim a key or silently send an unkeyed upload.
-    if key is not None and (
-        not isinstance(key, str)
-        or not 1 <= len(key) <= 64
-        or not key.isascii()
-        or not key.isprintable()
-        or " " in key
-    ):
+    if key is not None and not is_operation_key(key):
         raise ExtractInputError(
             "idempotency_key must contain 1 to 64 visible ASCII characters without spaces."
         )
@@ -200,6 +196,7 @@ class Talonic:
         self.credits = Credits(self._transport)
         self.pricing = Pricing(self._transport)
         self.usage = Usage(self._transport)
+        self.webhooks = Webhooks(self._transport)
 
     def __enter__(self) -> Talonic:
         return self
@@ -302,6 +299,7 @@ class AsyncTalonic:
         self.credits = AsyncCredits(self._transport)
         self.pricing = AsyncPricing(self._transport)
         self.usage = AsyncUsage(self._transport)
+        self.webhooks = AsyncWebhooks(self._transport)
 
     async def __aenter__(self) -> AsyncTalonic:
         return self

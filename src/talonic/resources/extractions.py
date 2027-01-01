@@ -91,6 +91,11 @@ class Extractions:
         cursor: str | None = None,
         order: str | None = None,
     ) -> WithRateLimit[Any]:
+        """List extractions. `limit` is 1 to 100.
+
+        Pass `pagination.next_cursor` unchanged as `cursor` with the same filters
+        and order to read the next page. A null cursor marks the last page.
+        """
         return self._t.request(
             "GET",
             "/v1/extractions",
@@ -166,6 +171,7 @@ class AsyncExtractions:
         cursor: str | None = None,
         order: str | None = None,
     ) -> WithRateLimit[Any]:
+        """List extractions. See `Extractions.list` for paging."""
         return await self._t.request(
             "GET",
             "/v1/extractions",

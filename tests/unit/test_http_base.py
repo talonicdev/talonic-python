@@ -70,6 +70,36 @@ def test_retry_after_ignores_unusable_values(base, raw):
     assert base._retry_after_seconds(httpx.Headers({"Retry-After": raw})) is None
 
 
+SENT = "Thu, 31 Dec 2026 12:00:00 GMT"
+
+
+@pytest.mark.parametrize(
+    ("until", "delay"),
+    [
+        ("Thu, 31 Dec 2026 12:00:30 GMT", 30.0),
+        ("Thu, 31 Dec 2026 12:01:00 GMT", 60.0),
+        ("Thu, 31 Dec 2026 12:01:01 GMT", None),
+        ("Fri, 01 Jan 2027 00:00:00 GMT", None),
+    ],
+)
+def test_retry_after_date_is_measured_from_the_response_date(base, monkeypatch, until, delay):
+    monkeypatch.setattr("talonic._http.time.time", lambda: pytest.fail("used the local clock"))
+    assert base._retry_delay(httpx.Headers({"Retry-After": until, "Date": SENT}), 0) == delay
+
+
+@pytest.mark.parametrize("sent", [{}, {"Date": "soon"}])
+def test_retry_after_date_uses_the_local_clock_without_a_response_date(base, monkeypatch, sent):
+    monkeypatch.setattr("talonic._http.time.time", lambda: 1798718400.0)  # SENT
+    headers = httpx.Headers({"Retry-After": "Thu, 31 Dec 2026 12:00:30 GMT", **sent})
+    assert base._retry_after_seconds(headers) == 30.0
+
+
+@pytest.mark.parametrize("until", [SENT, "Thu, 31 Dec 2026 11:00:00 GMT"])
+def test_retry_after_date_that_has_passed_uses_backoff(base, monkeypatch, until):
+    monkeypatch.setattr(base, "_backoff_delay", lambda _: 0.25)
+    assert base._retry_delay(httpx.Headers({"Retry-After": until, "Date": SENT}), 0) == 0.25
+
+
 def test_zero_retry_after_skips_backoff(base, monkeypatch):
     monkeypatch.setattr(base, "_backoff_delay", lambda _: pytest.fail("unexpected backoff"))
     assert base._retry_delay(httpx.Headers({"Retry-After": "0"}), 0) == 0.0

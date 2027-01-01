@@ -41,6 +41,11 @@ class Jobs:
         cursor: str | None = None,
         order: str | None = None,
     ) -> WithRateLimit[Any]:
+        """List jobs. `limit` is 1 to 100.
+
+        Pass `pagination.next_cursor` unchanged as `cursor` with the same filters
+        and order to read the next page. A null cursor marks the last page.
+        """
         return self._t.request(
             "GET",
             "/v1/jobs",
@@ -87,6 +92,7 @@ class AsyncJobs:
         cursor: str | None = None,
         order: str | None = None,
     ) -> WithRateLimit[Any]:
+        """List jobs. See `Jobs.list` for paging."""
         return await self._t.request(
             "GET",
             "/v1/jobs",

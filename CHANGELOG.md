@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Send a test event to a registered webhook with `webhooks.test()` and read its receipt with `webhooks.delivery()` or `webhooks.deliveries()` on both clients. Every retry of a test keeps the caller's idempotency key. These candidate routes require a matching Talonic server.
+
+### Fixed
+
+- The SDK honors `Retry-After` when it is an HTTP date. A date more than 60 seconds away raises immediately with the wait in `retry_after_seconds`. Previously the SDK ignored the date and could retry too early.
+- The README paging example keeps its filters on every page and stops at the last one.
+
 ## [0.1.10] - 2026-12-23
 
 ### Added

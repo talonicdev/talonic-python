@@ -49,7 +49,7 @@ These run against the real API. They are read-only: nothing is uploaded, extract
 | Path | Contents |
 | --- | --- |
 | `src/talonic/client.py` | `Talonic` and `AsyncTalonic`, plus `extract()` and `search()` |
-| `src/talonic/resources/` | One module per API area (documents, extractions, fields, jobs, schemas, credits, pricing, usage), each with a sync and an async class |
+| `src/talonic/resources/` | One module per API area (documents, extractions, fields, jobs, schemas, credits, pricing, usage, webhooks), each with a sync and an async class |
 | `src/talonic/_http.py` | Transport: headers, retries, error mapping |
 | `src/talonic/errors.py` | The `TalonicError` hierarchy |
 | `src/talonic/cli.py` | The `talonic` command |
